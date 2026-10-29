@@ -48,8 +48,8 @@
       },
       "nsis": {
         "installerIcon": "icons/icon.ico",
-        "languages": ["English", "Khmer"],
-        "displayLanguageSelector": true
+        "languages": ["English"],
+        "displayLanguageSelector": false
       }
     },
     "macOS": {
