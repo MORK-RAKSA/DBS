@@ -1,0 +1,323 @@
+import { gradeLabel, classLabel } from '@/lib/school-labels';
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import type { ColumnDef } from '@tanstack/react-table';
+import { Archive, Eye, FileSpreadsheet, MoreHorizontal, Pencil, Plus, UploadCloud } from 'lucide-react';
+import { toast } from '@/lib/toast';
+import { ArchiveDialog } from '@/components/data/archive-dialog';
+import { PageHeader } from '@/components/layout/page-header';
+import { DataTable } from '@/components/data/data-table';
+import { StatusBadge } from '@/components/data/status-badge';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/primitives';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useClassesForYear, useCollection, useSelectedAcademicYear, useStudentRows, useTeacherScope, type StudentRow } from '@/hooks/use-data';
+import { usePermissions } from '@/hooks/use-permissions';
+import { getDb } from '@/services/runtime';
+import { exportStudentsXlsx, saveExportToDrive } from '@/services/exports/export';
+import { GRADES, SCHOOL_LEVELS, schoolLevelForGrade, schoolLevelLabelKey } from '@/lib/constants';
+import { errorMessage } from '@/lib/utils';
+import type { EntityOf } from '@/types/domain';
+
+export function StudentsPage() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const year = useSelectedAcademicYear();
+  const rows = useStudentRows(year?.id);
+  const classes = useClassesForYear(year?.id);
+  const allStudents = useCollection('students');
+  const { can } = usePermissions();
+
+  const [levelFilter, setLevelFilter] = useState('ALL');
+  const [gradeFilter, setGradeFilter] = useState('ALL');
+  const [classFilter, setClassFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [archiveTarget, setArchiveTarget] = useState<EntityOf<'students'> | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const { assignedClassIds } = useTeacherScope();
+
+  const availableClasses = useMemo(() => {
+    if (!assignedClassIds) return classes;
+    return classes.filter((c) => assignedClassIds.has(c.id));
+  }, [classes, assignedClassIds]);
+
+  async function handleExport(target: 'download' | 'drive') {
+    setExporting(true);
+    try {
+      const db = getDb();
+      const res = exportStudentsXlsx(db, { autoDownload: target === 'download' });
+      if (target === 'drive') {
+        await saveExportToDrive('attachments', res.fileName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', res.uint8Array);
+        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
+      } else {
+        toast.success(t('reports.exported'));
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const filtered = useMemo(() => {
+    return rows.filter((row) => {
+      if (assignedClassIds && (!row.enrollment?.classId || !assignedClassIds.has(row.enrollment.classId))) {
+        return false;
+      }
+      if (levelFilter !== 'ALL' && schoolLevelForGrade(row.enrollment?.gradeNumber ?? 0) !== levelFilter) return false;
+      if (gradeFilter !== 'ALL' && row.enrollment?.gradeNumber !== Number(gradeFilter)) return false;
+      if (classFilter !== 'ALL' && row.enrollment?.classId !== classFilter) return false;
+      if (statusFilter !== 'ALL' && row.student.status !== statusFilter) return false;
+      return true;
+    });
+  }, [rows, assignedClassIds, levelFilter, gradeFilter, classFilter, statusFilter]);
+
+  const columns = useMemo<ColumnDef<StudentRow, unknown>[]>(
+    () => [
+      {
+        id: 'student',
+        header: t('common.name'),
+        accessorFn: (row) => `${row.student.khmerName} ${row.student.englishName}`,
+        cell: ({ row }) => (
+          <div className="min-w-0">
+            <p className="truncate font-medium">{row.original.student.khmerName}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {row.original.student.englishName || '—'}
+            </p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'student.studentCode',
+        header: t('students.code'),
+        cell: ({ row }) => <span className="font-mono text-xs">{row.original.student.studentCode}</span>,
+      },
+      {
+        id: 'gender',
+        header: t('common.gender'),
+        accessorFn: (row) => row.student.gender,
+        cell: ({ row }) => t(`genders.${row.original.student.gender}`),
+      },
+      {
+        id: 'grade',
+        header: t('students.currentGrade'),
+        accessorFn: (row) => row.enrollment?.gradeNumber,
+        cell: ({ row }) =>
+          row.original.enrollment ? (
+            <Badge variant="secondary">
+              {gradeLabel(row.original.enrollment.gradeNumber)}
+            </Badge>
+          ) : (
+            <span className="text-xs text-muted-foreground">{t('students.noEnrollment')}</span>
+          ),
+      },
+      {
+        id: 'class',
+        header: t('students.currentClass'),
+        accessorFn: (row) => row.schoolClass?.label,
+        cell: ({ row }) =>
+          row.original.schoolClass ? (
+            classLabel(row.original.schoolClass)
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          ),
+      },
+      {
+        id: 'guardian',
+        header: t('guardians.title'),
+        accessorFn: (row) => row.primaryGuardian?.khmerName,
+        cell: ({ row }) =>
+          row.original.primaryGuardian ? (
+            <div className="min-w-0">
+              <p className="truncate text-sm">{row.original.primaryGuardian.khmerName}</p>
+              <p className="truncate text-xs text-muted-foreground">
+                {row.original.primaryGuardian.phone}
+              </p>
+            </div>
+          ) : (
+            <span className="text-xs text-muted-foreground">{t('students.noGuardians')}</span>
+          ),
+      },
+      {
+        id: 'status',
+        header: t('common.status'),
+        accessorFn: (row) => row.student.status,
+        cell: ({ row }) => <StatusBadge status={row.original.student.status} />,
+      },
+      {
+        id: 'actions',
+        header: '',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={(event) => event.stopPropagation()}
+                aria-label={t('common.actions')}
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+              <DropdownMenuItem onClick={() => navigate(`/students/${row.original.student.id}`)}>
+                <Eye className="size-4" />
+                {t('common.view')}
+              </DropdownMenuItem>
+              {can('STUDENT_UPDATE') ? (
+                <DropdownMenuItem onClick={() => navigate(`/students/${row.original.student.id}/edit`)}>
+                  <Pencil className="size-4" />
+                  {t('common.edit')}
+                </DropdownMenuItem>
+              ) : null}
+              {can('STUDENT_ARCHIVE') ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onClick={() => setArchiveTarget(row.original.student)}
+                  >
+                    <Archive className="size-4" />
+                    {t('students.archive')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ),
+      },
+    ],
+    [t, navigate, can],
+  );
+
+  const archivedCount = allStudents.length - rows.filter((row) => row.student).length;
+
+  return (
+    <div>
+      <PageHeader
+        title={t('students.title')}
+        subtitle={`${t('students.subtitle')} · ${year?.label ?? ''}`}
+        actions={
+          <div className="flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" loading={exporting}>
+                  <FileSpreadsheet className="size-4" />
+                  {t('common.export')}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void handleExport('download')}>
+                  <FileSpreadsheet className="size-4" />
+                  {t('reports.exportXlsx')} (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleExport('drive')}>
+                  <UploadCloud className="size-4" />
+                  Save to Google Drive
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {can('STUDENT_CREATE') ? (
+              <Button onClick={() => navigate('/students/new')}>
+                <Plus className="size-4" />
+                {t('students.add')}
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+
+      <DataTable
+        data={filtered}
+        columns={columns}
+        onRowClick={(row) => navigate(`/students/${row.student.id}`)}
+        getRowId={(row) => row.student.id}
+        searchPlaceholder={t('students.searchPlaceholder')}
+        emptyTitle={t('students.noStudents')}
+        emptyDescription={t('students.noStudentsHint')}
+        toolbar={
+          <>
+            <Select value={levelFilter} onValueChange={(value) => { setLevelFilter(value); setGradeFilter('ALL'); setClassFilter('ALL'); }}>
+              <SelectTrigger className="w-[132px]" aria-label={t('students.filterSchoolLevel')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">{t('students.filterSchoolLevel')}</SelectItem>
+                {SCHOOL_LEVELS.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {t(schoolLevelLabelKey(level))}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={gradeFilter} onValueChange={(value) => { setGradeFilter(value); setClassFilter('ALL'); }}>
+              <SelectTrigger className="w-[132px]" aria-label={t('students.filterGrade')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">{t('students.filterGrade')}</SelectItem>
+                {GRADES
+                  .filter((grade) => levelFilter === 'ALL' || schoolLevelForGrade(grade) === levelFilter)
+                  .map((grade) => (
+                    <SelectItem key={grade} value={String(grade)}>
+                      {gradeLabel(grade)}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            <Select value={classFilter} onValueChange={setClassFilter}>
+              <SelectTrigger className="w-[132px]" aria-label={t('students.filterClass')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">{t('students.filterClass')}</SelectItem>
+                {availableClasses
+                  .filter((item) => gradeFilter === 'ALL' || item.gradeNumber === Number(gradeFilter))
+                  .map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {classLabel(item)}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-[132px]" aria-label={t('students.filterStatus')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">{t('students.filterStatus')}</SelectItem>
+                {['ACTIVE', 'TRANSFERRED', 'GRADUATED', 'WITHDRAWN'].map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {t(`status.${status}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="ml-auto text-xs text-muted-foreground">
+              {t('students.total', { count: filtered.length })}
+              {archivedCount > 0 ? ` · ${archivedCount} ${t('students.archived')}` : ''}
+            </span>
+          </>
+        }
+      />
+
+      {archiveTarget ? (
+        <ArchiveDialog
+          student={archiveTarget}
+          onClose={() => setArchiveTarget(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+

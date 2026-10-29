@@ -1,0 +1,99 @@
+# ==========================================
+# Dependencies & Package Managers
+# ==========================================
+node_modules/
+.pnp/
+.pnp.js
+
+# ==========================================
+# Production & Web Build Outputs
+# ==========================================
+dist/
+dist-ssr/
+build/
+coverage/
+*.local
+
+# ==========================================
+# Environment Variables & Secrets (CRITICAL)
+# ==========================================
+.env
+.env.*
+!.env.example
+secrets.json
+**/meta/secrets.json
+*.pem
+*.key
+*.cert
+*.p12
+*.pfx
+
+# ==========================================
+# Local Runtime Data, Backups & Databases
+# ==========================================
+.smsbackup
+*.smsbackup
+.data-src/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# ==========================================
+# Logs
+# ==========================================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ==========================================
+# Tauri & Rust Build Artifacts
+# ==========================================
+# Rust build directory (can be several GBs)
+target/
+src-tauri/target/
+
+# Tauri build bundles & auto-generated schemas
+src-tauri/bundle/
+src-tauri/gen/
+**/*.rs.bk
+
+# NOTE: App icons in src-tauri/icons/ and icon-source.png
+# are REQUIRED by Tauri during packaging and MUST be tracked by Git.
+
+# ==========================================
+# Operating System Files
+# ==========================================
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
+
+# Linux
+*~
+
+# ==========================================
+# IDE & Code Editors
+# ==========================================
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.sublime-workspace
+*.sublime-project
+*.swp
+*.swo

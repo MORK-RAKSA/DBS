@@ -1,0 +1,7 @@
+dist
+node_modules
+src-tauri/target
+src-tauri/icons
+src/data/cambodia/address-data.json
+package-lock.json
+coverage

@@ -1,0 +1,18 @@
+# ==========================================
+# Rust & Tauri Local Build Outputs
+# ==========================================
+target/
+gen/
+bundle/
+**/*.rs.bk
+
+# ==========================================
+# Local runtime data and backups
+# ==========================================
+.smsbackup
+*.smsbackup
+.data-src/
+*.log
+npm-debug.log*
+
+# NOTE: App icons in icons/ MUST be tracked by Git so Tauri builds succeed.
