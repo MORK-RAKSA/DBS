@@ -43,6 +43,10 @@ import {
   sanitizeFileName,
   exportFullSchool,
   saveExportToDrive,
+  prepareOfficialSickRosters,
+  prepareOfficialStudentRosters,
+  exportOfficialRosterXlsx,
+  exportOfficialRosterCsv,
 } from '@/services/exports/export';
 import { GRADES } from '@/lib/constants';
 import { errorMessage } from '@/lib/utils';
@@ -119,6 +123,35 @@ export function ReportsPage() {
     if (!result) return;
     try {
       const fileName = `${sanitizeFileName(t(`reports.${result.id}`))}-${selectedYear?.label ?? ''}`;
+
+      if (result.id === 'sickSummary') {
+        const db = getDb();
+        const rosters = prepareOfficialSickRosters(db, {
+          academicYearId: selectedYear?.id,
+          gradeNumber: grade === 'all' ? null : Number(grade),
+          classId: classId === 'all' ? null : classId,
+          startDate: startDate || selectedYear?.startDate,
+          endDate: endDate || selectedYear?.endDate,
+        });
+        if (kind === 'csv') exportOfficialRosterCsv(rosters, fileName);
+        else exportOfficialRosterXlsx(rosters, fileName);
+        toast.success(t('reports.exported'));
+        return;
+      }
+
+      if (result.id === 'studentRoster' || result.id === 'studentsByClass') {
+        const db = getDb();
+        const rosters = prepareOfficialStudentRosters(db, {
+          academicYearId: selectedYear?.id,
+          gradeNumber: grade === 'all' ? null : Number(grade),
+          classId: classId === 'all' ? null : classId,
+        });
+        if (kind === 'csv') exportOfficialRosterCsv(rosters, fileName);
+        else exportOfficialRosterXlsx(rosters, fileName);
+        toast.success(t('reports.exported'));
+        return;
+      }
+
       if (kind === 'csv') exportCsv(result.columns, result.rows, fileName);
       else
         exportXlsx(

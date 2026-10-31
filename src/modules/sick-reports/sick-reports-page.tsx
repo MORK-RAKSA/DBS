@@ -10,7 +10,23 @@ import {
   Phone,
   Users,
   AlertTriangle,
+  FileSpreadsheet,
+  FileDown,
+  UploadCloud,
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  prepareOfficialSickRosters,
+  exportOfficialRosterXlsx,
+  exportOfficialRosterCsv,
+  saveExportToDrive,
+} from '@/services/exports/export';
+import { cambodiaToday } from '@/lib/date';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { DataTable } from '@/components/data/data-table';
@@ -65,6 +81,36 @@ export function SickReportsPage() {
   const [approving, setApproving] = useState<EntityOf<'sickReports'> | null>(null);
   const [approvalNote, setApprovalNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleExport(format: 'xlsx' | 'csv' | 'drive') {
+    setExporting(true);
+    try {
+      const db = getDb();
+      const rosters = prepareOfficialSickRosters(db);
+      const fileName = `បញ្ជីសិស្សឈឺ-${cambodiaToday()}`;
+      if (format === 'csv') {
+        exportOfficialRosterCsv(rosters, fileName);
+        toast.success(t('reports.exported'));
+      } else if (format === 'xlsx') {
+        exportOfficialRosterXlsx(rosters, fileName);
+        toast.success(t('reports.exported'));
+      } else if (format === 'drive') {
+        const res = exportOfficialRosterXlsx(rosters, fileName, { autoDownload: false });
+        await saveExportToDrive(
+          'attachments',
+          res.fileName,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          res.uint8Array,
+        );
+        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const studentMap = useMemo(() => new Map(rows.map((row) => [row.student.id, row.student])), [rows]);
 
@@ -204,17 +250,41 @@ export function SickReportsPage() {
         title={t('sick.title')}
         subtitle={t('sick.subtitle')}
         actions={
-          can('SICK_REPORT_CREATE') ? (
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setOpen(true);
-              }}
-            >
-              <Plus className="size-4" />
-              {t('sick.add')}
-            </Button>
-          ) : null
+          <div className="flex items-center gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" loading={exporting}>
+                  <FileSpreadsheet className="size-4" />
+                  {t('common.export')}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void handleExport('xlsx')}>
+                  <FileSpreadsheet className="size-4" />
+                  {t('reports.exportOfficialSickXlsx', 'បញ្ជីសិស្សឈឺផ្លូវការ (.xlsx)')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleExport('csv')}>
+                  <FileDown className="size-4" />
+                  {t('reports.exportOfficialSickCsv', 'បញ្ជីសិស្សឈឺផ្លូវការ (.csv)')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleExport('drive')}>
+                  <UploadCloud className="size-4" />
+                  {t('sync.saveToDrive', 'រក្សាទុកក្នុង Google Drive')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {can('SICK_REPORT_CREATE') ? (
+              <Button
+                onClick={() => {
+                  setEditing(null);
+                  setOpen(true);
+                }}
+              >
+                <Plus className="size-4" />
+                {t('sick.add')}
+              </Button>
+            ) : null}
+          </div>
         }
       />
       <DataTable

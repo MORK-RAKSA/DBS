@@ -4,6 +4,7 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { t } from '@/i18n';
 import type { SchoolDatabase } from '@/services/db/database';
+import { cambodiaToday, formatDate } from '@/lib/date';
 
 export interface ExportColumn {
   key: string;
@@ -673,3 +674,519 @@ export function printReport(options: {
     win.print();
   }, 350);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Official Don Bosco Khmer Roster & Sick Report Exporter                     */
+/* -------------------------------------------------------------------------- */
+
+export const KHMER_MONTHS: Record<number, string> = {
+  1: 'មករា',
+  2: 'កុម្ភៈ',
+  3: 'មីនា',
+  4: 'មេសា',
+  5: 'ឧសភា',
+  6: 'មិថុនា',
+  7: 'កក្កដា',
+  8: 'សីហា',
+  9: 'កញ្ញា',
+  10: 'តុលា',
+  11: 'វិច្ឆិកា',
+  12: 'ធ្នូ',
+};
+
+const KHMER_DIGITS = ['០', '១', '២', '៣', '៤', '៥', '៦', '៧', '៨', '៩'];
+
+export function toKhmerDigits(value: string | number): string {
+  return String(value).replace(/\d/g, (d) => KHMER_DIGITS[Number(d)] ?? d);
+}
+
+export function toKhmerSectionLetter(letter: string): string {
+  const clean = letter.trim();
+  const match = clean.match(/[A-Za-z]/);
+  const targetChar = match ? match[0] : clean;
+  const map: Record<string, string> = {
+    A: 'ក',
+    B: 'ខ',
+    C: 'គ',
+    D: 'ឃ',
+    E: 'ង',
+    F: 'ច',
+    G: 'ឆ',
+    H: 'ជ',
+    a: 'ក',
+    b: 'ខ',
+    c: 'គ',
+    d: 'ឃ',
+    e: 'ង',
+    f: 'ច',
+    g: 'ឆ',
+    h: 'ជ',
+  };
+  return map[targetChar] ?? clean;
+}
+
+export function formatDonBoscoSchoolHeader(schoolNameKm: string, gradeNumber: number): string {
+  const defaultBase = 'ដុនបូស្កូទឹកថ្លា';
+  const baseName = schoolNameKm?.includes('ដុនបូស្កូ') ? defaultBase : (schoolNameKm || defaultBase);
+  if (gradeNumber >= 10) return `វិទ្យាល័យ${baseName}`;
+  if (gradeNumber >= 7) return `អនុវិទ្យាល័យ${baseName}`;
+  if (gradeNumber >= 1) return `សាលាបឋមសិក្សា${baseName}`;
+  return `សាលាមត្តេយ្យ${baseName}`;
+}
+
+export function formatDonBoscoClassBanner(options: {
+  gradeNumber: number;
+  sectionLabel: string;
+  academicYearLabel: string;
+  titlePrefix?: string;
+}): string {
+  const { gradeNumber, sectionLabel, academicYearLabel, titlePrefix = '   បញ្ជីរាយនាមសិស្ស' } = options;
+  const khmerSection = toKhmerSectionLetter(sectionLabel);
+  const khmerYear = toKhmerDigits(academicYearLabel).replace('-', ' - ');
+
+  let classPart = '';
+  if (gradeNumber === 0) {
+    if (sectionLabel.includes('3') || sectionLabel.toUpperCase().includes('C') || sectionLabel.includes('ខ្ពស់')) {
+      classPart = `មត្តេយ្យកម្រិតខ្ពស់ ៣  ˝ ${khmerSection}  “`;
+    } else if (sectionLabel.includes('2') || sectionLabel.toUpperCase().includes('B') || sectionLabel.includes('មធ្យម')) {
+      classPart = `មត្តេយ្យកម្រិតមធ្យម ២  ˝ ${khmerSection}  “`;
+    } else if (sectionLabel.includes('1') || sectionLabel.toUpperCase().includes('A') || sectionLabel.includes('ទាប')) {
+      classPart = `មត្តេយ្យកម្រិតទាប ១  ˝ ${khmerSection}  “`;
+    } else {
+      classPart = `ថ្នាក់មត្តេយ្យ  ˝ ${khmerSection}  “`;
+    }
+  } else {
+    const khmerGrade = toKhmerDigits(gradeNumber);
+    classPart = `ថ្នាក់ទី ${khmerGrade}  ˝ ${khmerSection}  “`;
+  }
+
+  return `${titlePrefix} ${classPart}   ឆ្នាំសិក្សា ${khmerYear}`;
+}
+
+export function splitKhmerName(fullName: string): { lastName: string; firstName: string } {
+  if (!fullName) return { lastName: '', firstName: '' };
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 1) return { lastName: parts[0] ?? '', firstName: '' };
+  return {
+    lastName: parts[0] ?? '',
+    firstName: parts.slice(1).join(' '),
+  };
+}
+
+export function splitEnglishName(fullName: string): { lastName: string; firstName: string } {
+  if (!fullName) return { lastName: '', firstName: '' };
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 1) return { lastName: (parts[0] ?? '').toUpperCase(), firstName: '' };
+  return {
+    lastName: (parts[0] ?? '').toUpperCase(),
+    firstName: parts.slice(1).join(' ').toUpperCase(),
+  };
+}
+
+export function parseKhmerDob(dobIso: string): { day: number | string; month: string; year: number | string } {
+  if (!dobIso) return { day: '', month: '', year: '' };
+  const [y, m, d] = dobIso.split('-').map(Number);
+  return {
+    day: d && Number.isFinite(d) ? d : '',
+    month: m && KHMER_MONTHS[m] ? KHMER_MONTHS[m] : '',
+    year: y && Number.isFinite(y) ? y : '',
+  };
+}
+
+export function formatKhmerGender(gender: string): string {
+  if (gender === 'FEMALE' || gender === 'F' || gender === 'ស' || gender === 'ស្រី') return 'ស';
+  if (gender === 'MALE' || gender === 'M' || gender === 'ប' || gender === 'ប្រុស') return 'ប';
+  return '';
+}
+
+export interface OfficialRosterRow {
+  no: number;
+  id: string;
+  khmerLastName: string;
+  khmerFirstName: string;
+  latinLastName: string;
+  latinFirstName: string;
+  gender: string;
+  dobDay: number | string;
+  dobMonth: string;
+  dobYear: number | string;
+  remarks: string;
+}
+
+export interface OfficialClassRoster {
+  sheetName: string;
+  schoolName: string;
+  classBanner: string;
+  rows: OfficialRosterRow[];
+  dateString: string;
+}
+
+export function buildOfficialRosterAoa(roster: OfficialClassRoster): (string | number | null)[][] {
+  const aoa: (string | number | null)[][] = [];
+
+  // Row 1: School Header
+  aoa.push([roster.schoolName, null, null, null, null, null, null, null, null, null, null]);
+
+  // Row 2: Banner
+  aoa.push([roster.classBanner, null, null, null, null, null, null, null, null, null, null]);
+
+  // Row 3: Top header
+  aoa.push(['No', 'ID', 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'ផ្សេងៗ']);
+
+  // Row 4: Sub header
+  aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null]);
+
+  // Rows 5+: Data rows
+  for (const r of roster.rows) {
+    aoa.push([
+      r.no,
+      r.id,
+      r.khmerLastName,
+      r.khmerFirstName,
+      r.latinLastName,
+      r.latinFirstName,
+      r.gender,
+      r.dobDay,
+      r.dobMonth,
+      r.dobYear,
+      r.remarks,
+    ]);
+  }
+
+  // Footer row: 10 nulls then the date string
+  aoa.push([null, null, null, null, null, null, null, null, null, null, roster.dateString]);
+
+  return aoa;
+}
+
+export function createOfficialWorksheet(roster: OfficialClassRoster): XLSX.WorkSheet {
+  const aoa = buildOfficialRosterAoa(roster);
+  const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+
+  worksheet['!merges'] = [
+    { s: { c: 0, r: 0 }, e: { c: 10, r: 0 } },
+    { s: { c: 0, r: 1 }, e: { c: 10, r: 1 } },
+    { s: { c: 0, r: 2 }, e: { c: 0, r: 3 } },
+    { s: { c: 1, r: 2 }, e: { c: 1, r: 3 } },
+    { s: { c: 2, r: 2 }, e: { c: 5, r: 2 } },
+    { s: { c: 2, r: 3 }, e: { c: 3, r: 3 } },
+    { s: { c: 4, r: 3 }, e: { c: 5, r: 3 } },
+    { s: { c: 6, r: 2 }, e: { c: 6, r: 3 } },
+    { s: { c: 7, r: 2 }, e: { c: 9, r: 3 } },
+    { s: { c: 10, r: 2 }, e: { c: 10, r: 3 } },
+  ];
+
+  worksheet['!cols'] = [
+    { wch: 6 },
+    { wch: 10 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 20 },
+    { wch: 6 },
+    { wch: 6 },
+    { wch: 12 },
+    { wch: 8 },
+    { wch: 24 },
+  ];
+
+  return worksheet;
+}
+
+export function buildOfficialRosterCsv(rosters: OfficialClassRoster[]): string {
+  const sections: string[] = [];
+  for (const roster of rosters) {
+    const aoa = buildOfficialRosterAoa(roster);
+    const lines = aoa.map((row) =>
+      row
+        .map((cell) => {
+          if (cell === null || cell === undefined) return '';
+          const str = String(cell);
+          if (str.includes(',') || str.includes('\n') || str.includes('"')) {
+            return `"${str.replace(/"/g, '""')}"`;
+          }
+          return str;
+        })
+        .join(','),
+    );
+    sections.push(lines.join('\n'));
+  }
+  return sections.join('\n,,,,,,,,,,\n');
+}
+
+export function exportOfficialRosterXlsx(
+  rosters: OfficialClassRoster[],
+  fileName: string,
+  options: { autoDownload?: boolean } = { autoDownload: true },
+): { blob: Blob; uint8Array: Uint8Array; fileName: string } {
+  const workbook = XLSX.utils.book_new();
+  for (const roster of rosters) {
+    const worksheet = createOfficialWorksheet(roster);
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      sanitizeFileName(roster.sheetName).slice(0, 31) || 'Sheet',
+    );
+  }
+  const output = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as Uint8Array;
+  const sanitized = `${sanitizeFileName(fileName)}.xlsx`;
+  const blob = new Blob([new Uint8Array(output)], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  if (options.autoDownload !== false) {
+    download(blob, sanitized);
+  }
+  return { blob, uint8Array: output, fileName: sanitized };
+}
+
+export function exportOfficialRosterCsv(
+  rosters: OfficialClassRoster[],
+  fileName: string,
+): void {
+  const csv = buildOfficialRosterCsv(rosters);
+  download(
+    new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
+    `${sanitizeFileName(fileName)}.csv`,
+  );
+}
+
+/**
+ * Prepares official Don Bosco rosters for students enrolled in classes.
+ */
+export function prepareOfficialStudentRosters(
+  db: SchoolDatabase,
+  filters?: {
+    academicYearId?: string;
+    gradeNumber?: number | null;
+    classId?: string | null;
+  },
+): OfficialClassRoster[] {
+  const school = db.school();
+  const yearId = filters?.academicYearId || school?.currentAcademicYearId;
+  const academicYears = db.list('academicYears').filter((y) => !y.deleted);
+  const activeYear = academicYears.find((y) => y.id === yearId) ?? academicYears[0];
+  const yearLabel = activeYear?.label ?? '2026-2027';
+
+  const allClasses = db.list('classes').filter((c) => !c.deleted);
+  const targetClasses = allClasses
+    .filter((c) => {
+      if (activeYear && c.academicYearId !== activeYear.id) return false;
+      if (filters?.classId && c.id !== filters.classId) return false;
+      if (filters?.gradeNumber != null && c.gradeNumber !== filters.gradeNumber) return false;
+      return true;
+    })
+    .sort((a, b) => b.gradeNumber - a.gradeNumber || a.label.localeCompare(b.label));
+
+  const allEnrollments = db
+    .list('studentEnrollments')
+    .filter((e) => !e.deleted && e.status === 'ACTIVE');
+  const allStudents = db.list('students').filter((s) => !s.deleted);
+  const studentMap = new Map(allStudents.map((s) => [s.id, s]));
+
+  const todayStr = cambodiaToday();
+  const rosters: OfficialClassRoster[] = [];
+
+  for (const cls of targetClasses) {
+    const classEnrollments = allEnrollments.filter((e) => e.classId === cls.id);
+    const enrolledStudents = classEnrollments
+      .map((e) => studentMap.get(e.studentId))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s))
+      .sort((a, b) => a.khmerName.localeCompare(b.khmerName));
+
+    const rows: OfficialRosterRow[] = enrolledStudents.map((student, idx) => {
+      const khmer = splitKhmerName(student.khmerName);
+      const latin = splitEnglishName(student.englishName);
+      const dob = parseKhmerDob(student.dateOfBirth);
+      return {
+        no: idx + 1,
+        id: student.studentCode,
+        khmerLastName: khmer.lastName,
+        khmerFirstName: khmer.firstName,
+        latinLastName: latin.lastName,
+        latinFirstName: latin.firstName,
+        gender: formatKhmerGender(student.gender),
+        dobDay: dob.day,
+        dobMonth: dob.month,
+        dobYear: dob.year,
+        remarks: student.notes || '',
+      };
+    });
+
+    const sheetName = cls.gradeNumber === 0 ? `KG${cls.label}` : `${cls.gradeNumber}${cls.label}`;
+    const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', cls.gradeNumber);
+    const classBanner = formatDonBoscoClassBanner({
+      gradeNumber: cls.gradeNumber,
+      sectionLabel: cls.label,
+      academicYearLabel: yearLabel,
+      titlePrefix: '   បញ្ជីរាយនាមសិស្ស',
+    });
+
+    rosters.push({
+      sheetName,
+      schoolName,
+      classBanner,
+      rows,
+      dateString: todayStr,
+    });
+  }
+
+  return rosters;
+}
+
+/**
+ * Prepares official Don Bosco rosters for sick reports.
+ */
+export function prepareOfficialSickRosters(
+  db: SchoolDatabase,
+  filters?: {
+    academicYearId?: string;
+    gradeNumber?: number | null;
+    classId?: string | null;
+    startDate?: string;
+    endDate?: string;
+  },
+): OfficialClassRoster[] {
+  const school = db.school();
+  const yearId = filters?.academicYearId || school?.currentAcademicYearId;
+  const academicYears = db.list('academicYears').filter((y) => !y.deleted);
+  const activeYear = academicYears.find((y) => y.id === yearId) ?? academicYears[0];
+  const yearLabel = activeYear?.label ?? '2026-2027';
+
+  const allClasses = db.list('classes').filter((c) => !c.deleted);
+  const classMap = new Map(allClasses.map((c) => [c.id, c]));
+
+  const allEnrollments = db
+    .list('studentEnrollments')
+    .filter((e) => !e.deleted && e.status === 'ACTIVE');
+  const allStudents = db.list('students').filter((s) => !s.deleted);
+  const studentMap = new Map(allStudents.map((s) => [s.id, s]));
+
+  const sickReports = db
+    .list('sickReports')
+    .filter((r) => {
+      if (r.deleted) return false;
+      if (filters?.startDate && r.endDate < filters.startDate) return false;
+      if (filters?.endDate && r.startDate > filters.endDate) return false;
+      return true;
+    })
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  // Group sick reports by class
+  const classSickMap = new Map<string, Array<{ student: NonNullable<ReturnType<typeof studentMap.get>>; report: typeof sickReports[0] }>>();
+
+  for (const report of sickReports) {
+    const student = studentMap.get(report.studentId);
+    if (!student) continue;
+
+    const enrollment = allEnrollments.find(
+      (e) => e.studentId === student.id && (activeYear ? e.academicYearId === activeYear.id : true),
+    );
+    const clsId = enrollment?.classId ?? 'unassigned';
+
+    if (filters?.classId && clsId !== filters.classId) continue;
+    if (filters?.gradeNumber != null) {
+      const cls = classMap.get(clsId);
+      if (cls && cls.gradeNumber !== filters.gradeNumber) continue;
+      if (!cls && enrollment && enrollment.gradeNumber !== filters.gradeNumber) continue;
+    }
+
+    if (!classSickMap.has(clsId)) {
+      classSickMap.set(clsId, []);
+    }
+    classSickMap.get(clsId)!.push({ student, report });
+  }
+
+  // If a specific class was requested but had no sick reports, still return its empty roster
+  if (filters?.classId && !classSickMap.has(filters.classId)) {
+    classSickMap.set(filters.classId, []);
+  }
+
+  const todayStr = cambodiaToday();
+  const rosters: OfficialClassRoster[] = [];
+
+  // Sort classes
+  const sortedClassIds = [...classSickMap.keys()].sort((a, b) => {
+    const ca = classMap.get(a);
+    const cb = classMap.get(b);
+    if (ca && cb) return cb.gradeNumber - ca.gradeNumber || ca.label.localeCompare(cb.label);
+    if (ca) return -1;
+    if (cb) return 1;
+    return a.localeCompare(b);
+  });
+
+  for (const clsId of sortedClassIds) {
+    const cls = classMap.get(clsId);
+    const gradeNum = cls?.gradeNumber ?? 12;
+    const label = cls?.label ?? 'A';
+    const entries = classSickMap.get(clsId) ?? [];
+
+    const rows: OfficialRosterRow[] = entries.map((entry, idx) => {
+      const { student, report } = entry;
+      const khmer = splitKhmerName(student.khmerName);
+      const latin = splitEnglishName(student.englishName);
+      const dob = parseKhmerDob(student.dateOfBirth);
+
+      const statusKm =
+        report.approvalStatus === 'APPROVED'
+          ? 'បានអនុម័ត'
+          : report.approvalStatus === 'PENDING'
+            ? 'រង់ចាំ'
+            : 'បដិសេធ';
+      const remark = `${report.reason ? report.reason + ' · ' : ''}ឈឺ: ${formatDate(report.startDate, 'km')} ដល់ ${formatDate(report.endDate, 'km')} (${statusKm})`;
+
+      return {
+        no: idx + 1,
+        id: student.studentCode,
+        khmerLastName: khmer.lastName,
+        khmerFirstName: khmer.firstName,
+        latinLastName: latin.lastName,
+        latinFirstName: latin.firstName,
+        gender: formatKhmerGender(student.gender),
+        dobDay: dob.day,
+        dobMonth: dob.month,
+        dobYear: dob.year,
+        remarks: remark,
+      };
+    });
+
+    const sheetName = cls
+      ? (cls.gradeNumber === 0 ? `KG${cls.label}` : `${cls.gradeNumber}${cls.label}`)
+      : 'Sick';
+    const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', gradeNum);
+    const classBanner = formatDonBoscoClassBanner({
+      gradeNumber: gradeNum,
+      sectionLabel: label,
+      academicYearLabel: yearLabel,
+      titlePrefix: '   បញ្ជីរាយនាមសិស្ស',
+    });
+
+    rosters.push({
+      sheetName,
+      schoolName,
+      classBanner,
+      rows,
+      dateString: todayStr,
+    });
+  }
+
+  // Fallback if no sick reports at all
+  if (rosters.length === 0) {
+    const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', 12);
+    const classBanner = formatDonBoscoClassBanner({
+      gradeNumber: 12,
+      sectionLabel: 'A',
+      academicYearLabel: yearLabel,
+      titlePrefix: '   បញ្ជីរាយនាមសិស្ស',
+    });
+    rosters.push({
+      sheetName: '12A',
+      schoolName,
+      classBanner,
+      rows: [],
+      dateString: todayStr,
+    });
+  }
+
+  return rosters;
+}
+

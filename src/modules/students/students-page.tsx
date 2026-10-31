@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Archive, Eye, FileSpreadsheet, MoreHorizontal, Pencil, Plus, UploadCloud } from 'lucide-react';
+import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, UploadCloud } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { ArchiveDialog } from '@/components/data/archive-dialog';
 import { PageHeader } from '@/components/layout/page-header';
@@ -22,7 +22,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useClassesForYear, useCollection, useSelectedAcademicYear, useStudentRows, useTeacherScope, type StudentRow } from '@/hooks/use-data';
 import { usePermissions } from '@/hooks/use-permissions';
 import { getDb } from '@/services/runtime';
-import { exportStudentsXlsx, saveExportToDrive } from '@/services/exports/export';
+import {
+  exportStudentsXlsx,
+  saveExportToDrive,
+  prepareOfficialStudentRosters,
+  exportOfficialRosterXlsx,
+  exportOfficialRosterCsv,
+} from '@/services/exports/export';
 import { GRADES, SCHOOL_LEVELS, schoolLevelForGrade, schoolLevelLabelKey } from '@/lib/constants';
 import { errorMessage } from '@/lib/utils';
 import type { EntityOf } from '@/types/domain';
@@ -49,16 +55,49 @@ export function StudentsPage() {
     return classes.filter((c) => assignedClassIds.has(c.id));
   }, [classes, assignedClassIds]);
 
-  async function handleExport(target: 'download' | 'drive') {
+  async function handleExport(target: 'official-xlsx' | 'official-csv' | 'full-xlsx' | 'drive') {
     setExporting(true);
     try {
       const db = getDb();
-      const res = exportStudentsXlsx(db, { autoDownload: target === 'download' });
-      if (target === 'drive') {
-        await saveExportToDrive('attachments', res.fileName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', res.uint8Array);
-        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
-      } else {
+      const activeGrade = gradeFilter === 'ALL' ? null : Number(gradeFilter);
+      const activeClass = classFilter === 'ALL' ? null : classFilter;
+
+      if (target === 'official-xlsx') {
+        const rosters = prepareOfficialStudentRosters(db, {
+          academicYearId: year?.id,
+          gradeNumber: activeGrade,
+          classId: activeClass,
+        });
+        const fileName = `បញ្ជីរាយនាមសិស្ស-${year?.label ?? '2026-2027'}`;
+        exportOfficialRosterXlsx(rosters, fileName);
         toast.success(t('reports.exported'));
+      } else if (target === 'official-csv') {
+        const rosters = prepareOfficialStudentRosters(db, {
+          academicYearId: year?.id,
+          gradeNumber: activeGrade,
+          classId: activeClass,
+        });
+        const fileName = `បញ្ជីរាយនាមសិស្ស-${year?.label ?? '2026-2027'}`;
+        exportOfficialRosterCsv(rosters, fileName);
+        toast.success(t('reports.exported'));
+      } else if (target === 'full-xlsx') {
+        exportStudentsXlsx(db, { autoDownload: true });
+        toast.success(t('reports.exported'));
+      } else if (target === 'drive') {
+        const rosters = prepareOfficialStudentRosters(db, {
+          academicYearId: year?.id,
+          gradeNumber: activeGrade,
+          classId: activeClass,
+        });
+        const fileName = `បញ្ជីរាយនាមសិស្ស-${year?.label ?? '2026-2027'}`;
+        const res = exportOfficialRosterXlsx(rosters, fileName, { autoDownload: false });
+        await saveExportToDrive(
+          'attachments',
+          res.fileName,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          res.uint8Array,
+        );
+        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
       }
     } catch (error) {
       toast.error(errorMessage(error));
@@ -216,13 +255,22 @@ export function StudentsPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void handleExport('download')}>
+                <DropdownMenuItem onClick={() => void handleExport('official-xlsx')}>
                   <FileSpreadsheet className="size-4" />
-                  {t('reports.exportXlsx')} (.xlsx)
+                  {t('reports.exportOfficialRosterXlsx', 'បញ្ជីផ្លូវការ Don Bosco (.xlsx)')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleExport('official-csv')}>
+                  <FileDown className="size-4" />
+                  {t('reports.exportOfficialRosterCsv', 'បញ្ជីផ្លូវការ Don Bosco (.csv)')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => void handleExport('full-xlsx')}>
+                  <FileSpreadsheet className="size-4" />
+                  {t('reports.exportFullXlsx', 'ទិន្នន័យសិស្សលម្អិត (.xlsx)')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void handleExport('drive')}>
                   <UploadCloud className="size-4" />
-                  Save to Google Drive
+                  {t('sync.saveToDrive', 'រក្សាទុកក្នុង Google Drive')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
