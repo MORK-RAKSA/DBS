@@ -1,10 +1,11 @@
 import { gradeLabel, classLabel } from '@/lib/school-labels';
 import { PermissionError } from '@/services/db/errors';
 import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx-js-style';
 import { t } from '@/i18n';
 import type { SchoolDatabase } from '@/services/db/database';
 import { cambodiaToday, formatDate } from '@/lib/date';
+import { SCHOOL_LEVEL_GRADES, type SchoolLevel } from '@/lib/constants';
 
 export interface ExportColumn {
   key: string;
@@ -77,6 +78,13 @@ export function exportXlsx(
   options: { autoDownload?: boolean } = { autoDownload: true },
 ): { blob: Blob; uint8Array: Uint8Array; fileName: string } {
   const workbook = XLSX.utils.book_new();
+  const thinBorder = {
+    top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  };
+
   for (const sheet of sheets) {
     const header = sheet.columns.map((column) => column.label);
     const body = sheet.rows.map((row) => sheet.columns.map((column) => safeCell(row[column.key])));
@@ -84,6 +92,31 @@ export function exportXlsx(
     worksheet['!cols'] = sheet.columns.map((column) => ({
       wch: column.width ?? Math.max(12, column.label.length + 4),
     }));
+
+    const range = XLSX.utils.decode_range(worksheet['!ref'] || 'A1:A1');
+    for (let r = 0; r <= range.e.r; r++) {
+      for (let c = 0; c <= range.e.c; c++) {
+        const cellRef = XLSX.utils.encode_cell({ r, c });
+        const cell = worksheet[cellRef];
+        if (!cell) continue;
+        const isHeader = r === 0;
+        cell.s = {
+          font: {
+            name: 'Khmer OS Battambang',
+            sz: isHeader ? 11 : 10,
+            bold: isHeader,
+          },
+          alignment: {
+            vertical: 'center',
+            horizontal: isHeader ? 'center' : typeof cell.v === 'number' ? 'center' : 'left',
+            wrapText: true,
+          },
+          border: thinBorder,
+          ...(isHeader ? { fill: { fgColor: { rgb: 'F1F5F9' } } } : {}),
+        };
+      }
+    }
+
     XLSX.utils.book_append_sheet(workbook, worksheet, sanitizeFileName(sheet.name).slice(0, 31));
   }
   const output = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as Uint8Array;
@@ -810,6 +843,8 @@ export interface OfficialRosterRow {
   dobDay: number | string;
   dobMonth: string;
   dobYear: number | string;
+  sickDuration?: string;
+  statusText?: string;
   remarks: string;
 }
 
@@ -819,42 +854,83 @@ export interface OfficialClassRoster {
   classBanner: string;
   rows: OfficialRosterRow[];
   dateString: string;
+  isSickReport?: boolean;
+}
+
+export interface OfficialRosterFilters {
+  academicYearId?: string;
+  schoolLevel?: SchoolLevel | 'ALL' | null;
+  gradeNumber?: number | null;
+  classId?: string | null;
+  startDate?: string;
+  endDate?: string;
+  language?: 'km' | 'en';
 }
 
 export function buildOfficialRosterAoa(roster: OfficialClassRoster): (string | number | null)[][] {
   const aoa: (string | number | null)[][] = [];
+  const isSick = Boolean(roster.isSickReport);
+  const padLength = isSick ? 12 : 10;
 
   // Row 1: School Header
-  aoa.push([roster.schoolName, null, null, null, null, null, null, null, null, null, null]);
+  aoa.push([roster.schoolName, ...Array(padLength).fill(null)]);
 
   // Row 2: Banner
-  aoa.push([roster.classBanner, null, null, null, null, null, null, null, null, null, null]);
+  aoa.push([roster.classBanner, ...Array(padLength).fill(null)]);
 
   // Row 3: Top header
-  aoa.push(['No', 'ID', 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'ផ្សេងៗ']);
+  if (isSick) {
+    aoa.push(['No', 'ID', 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'រយៈពេលឈឺ', 'ស្ថានភាព', 'ផ្សេងៗ']);
+  } else {
+    aoa.push(['No', 'ID', 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'ផ្សេងៗ']);
+  }
 
   // Row 4: Sub header
-  aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null]);
+  if (isSick) {
+    aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null, null, null]);
+  } else {
+    aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null]);
+  }
 
   // Rows 5+: Data rows
   for (const r of roster.rows) {
-    aoa.push([
-      r.no,
-      r.id,
-      r.khmerLastName,
-      r.khmerFirstName,
-      r.latinLastName,
-      r.latinFirstName,
-      r.gender,
-      r.dobDay,
-      r.dobMonth,
-      r.dobYear,
-      r.remarks,
-    ]);
+    if (isSick) {
+      aoa.push([
+        r.no,
+        r.id,
+        r.khmerLastName,
+        r.khmerFirstName,
+        r.latinLastName,
+        r.latinFirstName,
+        r.gender,
+        r.dobDay,
+        r.dobMonth,
+        r.dobYear,
+        r.sickDuration ?? '',
+        r.statusText ?? '',
+        r.remarks,
+      ]);
+    } else {
+      aoa.push([
+        r.no,
+        r.id,
+        r.khmerLastName,
+        r.khmerFirstName,
+        r.latinLastName,
+        r.latinFirstName,
+        r.gender,
+        r.dobDay,
+        r.dobMonth,
+        r.dobYear,
+        r.remarks,
+      ]);
+    }
   }
 
-  // Footer row: 10 nulls then the date string
-  aoa.push([null, null, null, null, null, null, null, null, null, null, roster.dateString]);
+  // Footer row: pad with nulls then the date string
+  const footerRow: (string | number | null)[] = Array(padLength).fill(null);
+  footerRow.push(roster.dateString);
+  aoa.push(footerRow);
 
   return aoa;
 }
@@ -862,33 +938,129 @@ export function buildOfficialRosterAoa(roster: OfficialClassRoster): (string | n
 export function createOfficialWorksheet(roster: OfficialClassRoster): XLSX.WorkSheet {
   const aoa = buildOfficialRosterAoa(roster);
   const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+  const isSick = Boolean(roster.isSickReport);
+  const totalCols = isSick ? 13 : 11;
+  const lastColIdx = totalCols - 1;
 
-  worksheet['!merges'] = [
-    { s: { c: 0, r: 0 }, e: { c: 10, r: 0 } },
-    { s: { c: 0, r: 1 }, e: { c: 10, r: 1 } },
-    { s: { c: 0, r: 2 }, e: { c: 0, r: 3 } },
-    { s: { c: 1, r: 2 }, e: { c: 1, r: 3 } },
-    { s: { c: 2, r: 2 }, e: { c: 5, r: 2 } },
-    { s: { c: 2, r: 3 }, e: { c: 3, r: 3 } },
-    { s: { c: 4, r: 3 }, e: { c: 5, r: 3 } },
-    { s: { c: 6, r: 2 }, e: { c: 6, r: 3 } },
-    { s: { c: 7, r: 2 }, e: { c: 9, r: 3 } },
-    { s: { c: 10, r: 2 }, e: { c: 10, r: 3 } },
-  ];
+  if (isSick) {
+    worksheet['!merges'] = [
+      { s: { c: 0, r: 0 }, e: { c: lastColIdx, r: 0 } },
+      { s: { c: 0, r: 1 }, e: { c: lastColIdx, r: 1 } },
+      { s: { c: 0, r: 2 }, e: { c: 0, r: 3 } },
+      { s: { c: 1, r: 2 }, e: { c: 1, r: 3 } },
+      { s: { c: 2, r: 2 }, e: { c: 5, r: 2 } },
+      { s: { c: 2, r: 3 }, e: { c: 3, r: 3 } },
+      { s: { c: 4, r: 3 }, e: { c: 5, r: 3 } },
+      { s: { c: 6, r: 2 }, e: { c: 6, r: 3 } },
+      { s: { c: 7, r: 2 }, e: { c: 9, r: 3 } },
+      { s: { c: 10, r: 2 }, e: { c: 10, r: 3 } },
+      { s: { c: 11, r: 2 }, e: { c: 11, r: 3 } },
+      { s: { c: 12, r: 2 }, e: { c: 12, r: 3 } },
+    ];
 
-  worksheet['!cols'] = [
-    { wch: 6 },
-    { wch: 10 },
-    { wch: 14 },
-    { wch: 18 },
-    { wch: 14 },
-    { wch: 20 },
-    { wch: 6 },
-    { wch: 6 },
-    { wch: 12 },
-    { wch: 8 },
-    { wch: 24 },
-  ];
+    worksheet['!cols'] = [
+      { wch: 6 },   // No
+      { wch: 12 },  // ID
+      { wch: 14 },  // គោត្តនាម ខ្មែរ
+      { wch: 18 },  // នាម ខ្មែរ
+      { wch: 14 },  // គោត្តនាម ឡាតាំង
+      { wch: 20 },  // នាម ឡាតាំង
+      { wch: 8 },   // ភេទ
+      { wch: 6 },   // ថ្ងៃ
+      { wch: 12 },  // ខែ
+      { wch: 8 },   // ឆ្នាំ
+      { wch: 32 },  // រយៈពេលឈឺ
+      { wch: 16 },  // ស្ថានភាព
+      { wch: 24 },  // ផ្សេងៗ
+    ];
+  } else {
+    worksheet['!merges'] = [
+      { s: { c: 0, r: 0 }, e: { c: lastColIdx, r: 0 } },
+      { s: { c: 0, r: 1 }, e: { c: lastColIdx, r: 1 } },
+      { s: { c: 0, r: 2 }, e: { c: 0, r: 3 } },
+      { s: { c: 1, r: 2 }, e: { c: 1, r: 3 } },
+      { s: { c: 2, r: 2 }, e: { c: 5, r: 2 } },
+      { s: { c: 2, r: 3 }, e: { c: 3, r: 3 } },
+      { s: { c: 4, r: 3 }, e: { c: 5, r: 3 } },
+      { s: { c: 6, r: 2 }, e: { c: 6, r: 3 } },
+      { s: { c: 7, r: 2 }, e: { c: 9, r: 3 } },
+      { s: { c: 10, r: 2 }, e: { c: 10, r: 3 } },
+    ];
+
+    worksheet['!cols'] = [
+      { wch: 6 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 14 },
+      { wch: 20 },
+      { wch: 8 },
+      { wch: 6 },
+      { wch: 12 },
+      { wch: 8 },
+      { wch: 26 },
+    ];
+  }
+
+  const borderThin = {
+    top: { style: 'thin', color: { rgb: '94A3B8' } },
+    bottom: { style: 'thin', color: { rgb: '94A3B8' } },
+    left: { style: 'thin', color: { rgb: '94A3B8' } },
+    right: { style: 'thin', color: { rgb: '94A3B8' } },
+  };
+
+  const totalRows = aoa.length;
+  for (let r = 0; r < totalRows; r++) {
+    for (let c = 0; c < totalCols; c++) {
+      const cellRef = XLSX.utils.encode_cell({ r, c });
+      let cell = worksheet[cellRef];
+      if (!cell) {
+        cell = { t: 's', v: '' };
+        worksheet[cellRef] = cell;
+      }
+
+      if (r === 0) {
+        // School Title
+        cell.s = {
+          font: { name: 'Khmer OS Battambang', sz: 14, bold: true },
+          alignment: { horizontal: 'center', vertical: 'center' },
+        };
+      } else if (r === 1) {
+        // Banner
+        cell.s = {
+          font: { name: 'Khmer OS Battambang', sz: 12, bold: true },
+          alignment: { horizontal: 'center', vertical: 'center' },
+        };
+      } else if (r === 2 || r === 3) {
+        // Table Headers
+        cell.s = {
+          font: { name: 'Khmer OS Battambang', sz: 11, bold: true },
+          alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+          fill: { fgColor: { rgb: 'F1F5F9' } },
+          border: borderThin,
+        };
+      } else if (r === totalRows - 1) {
+        // Footer (date)
+        cell.s = {
+          font: { name: 'Khmer OS Battambang', sz: 10, italic: true },
+          alignment: { horizontal: 'right', vertical: 'center' },
+        };
+      } else {
+        // Data Rows
+        const isCenterCol = isSick
+          ? [0, 1, 6, 7, 8, 9, 10, 11].includes(c)
+          : [0, 1, 6, 7, 8, 9].includes(c);
+        cell.s = {
+          font: { name: 'Khmer OS Battambang', sz: 11 },
+          alignment: {
+            horizontal: isCenterCol ? 'center' : 'left',
+            vertical: 'center',
+          },
+          border: borderThin,
+        };
+      }
+    }
+  }
 
   return worksheet;
 }
@@ -955,11 +1127,7 @@ export function exportOfficialRosterCsv(
  */
 export function prepareOfficialStudentRosters(
   db: SchoolDatabase,
-  filters?: {
-    academicYearId?: string;
-    gradeNumber?: number | null;
-    classId?: string | null;
-  },
+  filters?: OfficialRosterFilters,
 ): OfficialClassRoster[] {
   const school = db.school();
   const yearId = filters?.academicYearId || school?.currentAcademicYearId;
@@ -967,10 +1135,16 @@ export function prepareOfficialStudentRosters(
   const activeYear = academicYears.find((y) => y.id === yearId) ?? academicYears[0];
   const yearLabel = activeYear?.label ?? '2026-2027';
 
+  const levelGrades =
+    filters?.schoolLevel && filters.schoolLevel !== 'ALL'
+      ? SCHOOL_LEVEL_GRADES[filters.schoolLevel]
+      : null;
+
   const allClasses = db.list('classes').filter((c) => !c.deleted);
   const targetClasses = allClasses
     .filter((c) => {
       if (activeYear && c.academicYearId !== activeYear.id) return false;
+      if (levelGrades && !levelGrades.includes(c.gradeNumber)) return false;
       if (filters?.classId && c.id !== filters.classId) return false;
       if (filters?.gradeNumber != null && c.gradeNumber !== filters.gradeNumber) return false;
       return true;
@@ -1027,6 +1201,7 @@ export function prepareOfficialStudentRosters(
       classBanner,
       rows,
       dateString: todayStr,
+      isSickReport: false,
     });
   }
 
@@ -1038,19 +1213,18 @@ export function prepareOfficialStudentRosters(
  */
 export function prepareOfficialSickRosters(
   db: SchoolDatabase,
-  filters?: {
-    academicYearId?: string;
-    gradeNumber?: number | null;
-    classId?: string | null;
-    startDate?: string;
-    endDate?: string;
-  },
+  filters?: OfficialRosterFilters,
 ): OfficialClassRoster[] {
   const school = db.school();
   const yearId = filters?.academicYearId || school?.currentAcademicYearId;
   const academicYears = db.list('academicYears').filter((y) => !y.deleted);
   const activeYear = academicYears.find((y) => y.id === yearId) ?? academicYears[0];
   const yearLabel = activeYear?.label ?? '2026-2027';
+
+  const levelGrades =
+    filters?.schoolLevel && filters.schoolLevel !== 'ALL'
+      ? SCHOOL_LEVEL_GRADES[filters.schoolLevel]
+      : null;
 
   const allClasses = db.list('classes').filter((c) => !c.deleted);
   const classMap = new Map(allClasses.map((c) => [c.id, c]));
@@ -1084,11 +1258,11 @@ export function prepareOfficialSickRosters(
     const clsId = enrollment?.classId ?? 'unassigned';
 
     if (filters?.classId && clsId !== filters.classId) continue;
-    if (filters?.gradeNumber != null) {
-      const cls = classMap.get(clsId);
-      if (cls && cls.gradeNumber !== filters.gradeNumber) continue;
-      if (!cls && enrollment && enrollment.gradeNumber !== filters.gradeNumber) continue;
-    }
+    const cls = classMap.get(clsId);
+    const effectiveGrade = cls ? cls.gradeNumber : (enrollment?.gradeNumber ?? 12);
+
+    if (levelGrades && !levelGrades.includes(effectiveGrade)) continue;
+    if (filters?.gradeNumber != null && effectiveGrade !== filters.gradeNumber) continue;
 
     if (!classSickMap.has(clsId)) {
       classSickMap.set(clsId, []);
@@ -1114,9 +1288,11 @@ export function prepareOfficialSickRosters(
     return a.localeCompare(b);
   });
 
+  const isKm = (filters?.language ?? 'km') === 'km';
+
   for (const clsId of sortedClassIds) {
     const cls = classMap.get(clsId);
-    const gradeNum = cls?.gradeNumber ?? 12;
+    const gradeNum = cls?.gradeNumber ?? (levelGrades ? levelGrades[levelGrades.length - 1] : 12);
     const label = cls?.label ?? 'A';
     const entries = classSickMap.get(clsId) ?? [];
 
@@ -1126,13 +1302,16 @@ export function prepareOfficialSickRosters(
       const latin = splitEnglishName(student.englishName);
       const dob = parseKhmerDob(student.dateOfBirth);
 
-      const statusKm =
+      const statusText =
         report.approvalStatus === 'APPROVED'
-          ? 'បានអនុម័ត'
+          ? (isKm ? 'បានអនុម័ត' : 'Approved')
           : report.approvalStatus === 'PENDING'
-            ? 'រង់ចាំ'
-            : 'បដិសេធ';
-      const remark = `${report.reason ? report.reason + ' · ' : ''}ឈឺ: ${formatDate(report.startDate, 'km')} ដល់ ${formatDate(report.endDate, 'km')} (${statusKm})`;
+            ? (isKm ? 'រង់ចាំ' : 'Pending')
+            : (isKm ? 'បដិសេធ' : 'Rejected');
+
+      const startFmt = formatDate(report.startDate, 'en');
+      const endFmt = formatDate(report.endDate, 'en');
+      const sickDuration = `ឈឺ: ${startFmt} ដល់ ${endFmt}`;
 
       return {
         no: idx + 1,
@@ -1145,7 +1324,9 @@ export function prepareOfficialSickRosters(
         dobDay: dob.day,
         dobMonth: dob.month,
         dobYear: dob.year,
-        remarks: remark,
+        sickDuration,
+        statusText,
+        remarks: report.reason || '',
       };
     });
 
@@ -1166,24 +1347,27 @@ export function prepareOfficialSickRosters(
       classBanner,
       rows,
       dateString: todayStr,
+      isSickReport: true,
     });
   }
 
   // Fallback if no sick reports at all
   if (rosters.length === 0) {
-    const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', 12);
+    const defaultGrade = levelGrades ? levelGrades[levelGrades.length - 1] : 12;
+    const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', defaultGrade);
     const classBanner = formatDonBoscoClassBanner({
-      gradeNumber: 12,
+      gradeNumber: defaultGrade,
       sectionLabel: 'A',
       academicYearLabel: yearLabel,
       titlePrefix: '   បញ្ជីរាយនាមសិស្ស',
     });
     rosters.push({
-      sheetName: '12A',
+      sheetName: 'Sick',
       schoolName,
       classBanner,
       rows: [],
       dateString: todayStr,
+      isSickReport: true,
     });
   }
 

@@ -29,6 +29,7 @@ import { emptyAddress } from '@/data/cambodia';
 import { useClassesForYear, useSelectedAcademicYear, useSchool } from '@/hooks/use-data';
 import { getDb, getDbOrNull } from '@/services/runtime';
 import { errorMessage } from '@/lib/utils';
+import { splitKhmerName, splitEnglishName } from '@/services/exports/export';
 import { SCHOOL_LEVELS, SCHOOL_LEVEL_GRADES, schoolLevelLabelKey } from '@/lib/constants';
 import { cambodiaToday } from '@/lib/date';
 import {
@@ -43,21 +44,37 @@ import {
 import { translateValidationMessage } from '@/i18n';
 import type { CreateInput } from '@/services/db/repository';
 
-const formSchema = z.object({
-  studentCode: z.string().max(40).default(''),
-  khmerName: z.string().trim().min(1, 'Khmer name is required').max(160),
-  englishName: z.string().max(160).default(''),
-  gender: genderSchema,
-  dateOfBirth: isoDate,
-  placeOfBirth: z.string().max(160).default(''),
-  nationality: z.string().max(60).default('Khmer'),
-  enrollmentDate: isoDate,
-  status: studentStatus,
-  gradeNumber: z.number().int().min(0).max(12),
-  classId: z.string().default(''),
-  notes: z.string().max(2000).default(''),
-  address: cambodiaAddress,
-});
+const formSchema = z
+  .object({
+    studentCode: z.string().max(40).default(''),
+    khmerLastName: z.string().trim().max(80).default(''),
+    khmerFirstName: z.string().trim().max(80).default(''),
+    latinLastName: z.string().trim().max(80).default(''),
+    latinFirstName: z.string().trim().max(80).default(''),
+    khmerName: z.string().default(''),
+    englishName: z.string().default(''),
+    gender: genderSchema,
+    dateOfBirth: isoDate,
+    placeOfBirth: z.string().max(160).default(''),
+    nationality: z.string().max(60).default('Khmer'),
+    enrollmentDate: isoDate,
+    status: studentStatus,
+    gradeNumber: z.number().int().min(0).max(12),
+    classId: z.string().default(''),
+    notes: z.string().max(2000).default(''),
+    address: cambodiaAddress,
+  })
+  .superRefine((data, ctx) => {
+    const combinedKhmer =
+      `${data.khmerLastName} ${data.khmerFirstName}`.trim() || data.khmerName.trim();
+    if (!combinedKhmer) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Khmer name is required',
+        path: ['khmerLastName'],
+      });
+    }
+  });
 
 export type StudentFormValues = z.input<typeof formSchema>;
 
@@ -127,9 +144,20 @@ export function StudentForm({
     );
   }, [db, student, year]);
 
-  const defaults: StudentFormValues = useMemo(
-    () => ({
+  const defaults: StudentFormValues = useMemo(() => {
+    const khmerSplit = student
+      ? splitKhmerName(student.khmerName)
+      : { lastName: '', firstName: '' };
+    const latinSplit = student
+      ? splitEnglishName(student.englishName)
+      : { lastName: '', firstName: '' };
+
+    return {
       studentCode: student?.studentCode ?? '',
+      khmerLastName: khmerSplit.lastName,
+      khmerFirstName: khmerSplit.firstName,
+      latinLastName: latinSplit.lastName,
+      latinFirstName: latinSplit.firstName,
       khmerName: student?.khmerName ?? '',
       englishName: student?.englishName ?? '',
       gender: student?.gender ?? 'MALE',
@@ -142,9 +170,8 @@ export function StudentForm({
       classId: existingEnrollment?.classId ?? '',
       notes: student?.notes ?? '',
       address: student?.address ?? emptyAddress(dataset?.version ?? ''),
-    }),
-    [student, existingEnrollment, dataset?.version],
-  );
+    };
+  }, [student, existingEnrollment, dataset?.version]);
 
   const form = useForm<StudentFormValues>({
     resolver: zodResolver(formSchema),
@@ -167,12 +194,19 @@ export function StudentForm({
         student?.studentCode ||
         nextStudentCode(school?.studentCodePrefix ?? 'DBT', targetDb.list('students').length);
 
+      const computedKhmerName =
+        [parsed.khmerLastName, parsed.khmerFirstName].filter(Boolean).join(' ').trim() ||
+        parsed.khmerName.trim();
+      const computedEnglishName =
+        [parsed.latinLastName, parsed.latinFirstName].filter(Boolean).join(' ').trim() ||
+        parsed.englishName.trim();
+
       let savedStudent: EntityOf<'students'>;
       if (student) {
         savedStudent = await targetDb.repos.students.update(student.id, {
           studentCode: code,
-          khmerName: parsed.khmerName,
-          englishName: parsed.englishName,
+          khmerName: computedKhmerName,
+          englishName: computedEnglishName,
           gender: parsed.gender,
           dateOfBirth: parsed.dateOfBirth,
           placeOfBirth: parsed.placeOfBirth,
@@ -185,8 +219,8 @@ export function StudentForm({
       } else {
         const createInput: CreateInput<'students'> = {
           studentCode: code,
-          khmerName: parsed.khmerName,
-          englishName: parsed.englishName,
+          khmerName: computedKhmerName,
+          englishName: computedEnglishName,
           gender: parsed.gender,
           dateOfBirth: parsed.dateOfBirth,
           placeOfBirth: parsed.placeOfBirth,
@@ -291,8 +325,10 @@ export function StudentForm({
   const stepFields: (keyof StudentFormValues)[][] = [
     [
       'studentCode',
-      'khmerName',
-      'englishName',
+      'khmerLastName',
+      'khmerFirstName',
+      'latinLastName',
+      'latinFirstName',
       'gender',
       'dateOfBirth',
       'placeOfBirth',
@@ -435,16 +471,53 @@ export function StudentForm({
                 >
                   <Input {...form.register('studentCode')} placeholder="DBT-2026-0001" />
                 </Field>
-                <Field
-                  label={t('students.khmerName')}
-                  required
-                  error={form.formState.errors.khmerName?.message}
-                >
-                  <Input {...form.register('khmerName')} autoFocus />
-                </Field>
-                <Field label={t('students.englishName')}>
-                  <Input {...form.register('englishName')} />
-                </Field>
+                <div className="sm:col-span-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field
+                      label={t('students.khmerLastName', 'គោត្តនាម (ខ្មែរ)')}
+                      required
+                      error={form.formState.errors.khmerLastName?.message}
+                    >
+                      <Input
+                        {...form.register('khmerLastName')}
+                        placeholder="ឧ. ម៉ក់"
+                        autoFocus
+                      />
+                    </Field>
+                    <Field
+                      label={t('students.khmerFirstName', 'នាម (ខ្មែរ)')}
+                      required
+                      error={form.formState.errors.khmerFirstName?.message}
+                    >
+                      <Input
+                        {...form.register('khmerFirstName')}
+                        placeholder="ឧ. រក្សា"
+                      />
+                    </Field>
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field
+                      label={t('students.latinLastName', 'គោត្តនាម (ឡាតាំង)')}
+                      error={form.formState.errors.latinLastName?.message}
+                    >
+                      <Input
+                        {...form.register('latinLastName')}
+                        placeholder="e.g. MORK"
+                      />
+                    </Field>
+                    <Field
+                      label={t('students.latinFirstName', 'នាម (ឡាតាំង)')}
+                      error={form.formState.errors.latinFirstName?.message}
+                    >
+                      <Input
+                        {...form.register('latinFirstName')}
+                        placeholder="e.g. RAKSA"
+                      />
+                    </Field>
+                  </div>
+                </div>
                 <Field label={t('students.gender')} required>
                   <Controller
                     control={form.control}

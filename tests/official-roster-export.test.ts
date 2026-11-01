@@ -244,7 +244,7 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
     expect(rosters[0]!.rows[0]!.dobMonth).toBe('មេសា');
   });
 
-  it('prepares official sick rosters with sick details in the remarks column', async () => {
+  it('prepares official sick rosters with dedicated sick duration and status columns', async () => {
     const cls = await createClass(ws.db, ws.yearId, {
       gradeNumber: 12,
       label: 'B',
@@ -272,12 +272,35 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
       approvedBy: ws.actor.id,
     });
 
-    const rosters = prepareOfficialSickRosters(ws.db, { classId: cls.id });
+    const rosters = prepareOfficialSickRosters(ws.db, { classId: cls.id, language: 'km' });
     expect(rosters.length).toBe(1);
+    expect(rosters[0]!.isSickReport).toBe(true);
     expect(rosters[0]!.rows.length).toBe(1);
     expect(rosters[0]!.rows[0]!.id).toBe('0906');
     expect(rosters[0]!.rows[0]!.gender).toBe('ប');
-    expect(rosters[0]!.rows[0]!.remarks).toContain('ផ្ដាសាយធំ');
-    expect(rosters[0]!.rows[0]!.remarks).toContain('បានអនុម័ត');
+    expect(rosters[0]!.rows[0]!.sickDuration).toBe('ឈឺ: 10 Feb 2026 ដល់ 12 Feb 2026');
+    expect(rosters[0]!.rows[0]!.statusText).toBe('បានអនុម័ត');
+    expect(rosters[0]!.rows[0]!.remarks).toBe('ផ្ដាសាយធំ');
+  });
+
+  it('filters rosters by school level (Kindergarten, Primary, Secondary, High)', async () => {
+    const clsHigh = await createClass(ws.db, ws.yearId, { gradeNumber: 11, label: 'A' });
+    const clsPrimary = await createClass(ws.db, ws.yearId, { gradeNumber: 5, label: 'A' });
+
+    const student1 = await createStudent(ws.db, { studentCode: 'H01', khmerName: 'សិស្ស វិទ្យាល័យ' });
+    const student2 = await createStudent(ws.db, { studentCode: 'P01', khmerName: 'សិស្ស បឋម' });
+
+    await enroll(ws.db, student1.id, ws.yearId, 11, clsHigh.id);
+    await enroll(ws.db, student2.id, ws.yearId, 5, clsPrimary.id);
+
+    // Filter by HIGH
+    const highRosters = prepareOfficialStudentRosters(ws.db, { schoolLevel: 'HIGH' });
+    expect(highRosters.some((r) => r.sheetName === '11A')).toBe(true);
+    expect(highRosters.some((r) => r.sheetName === '5A')).toBe(false);
+
+    // Filter by PRIMARY
+    const primaryRosters = prepareOfficialStudentRosters(ws.db, { schoolLevel: 'PRIMARY' });
+    expect(primaryRosters.some((r) => r.sheetName === '5A')).toBe(true);
+    expect(primaryRosters.some((r) => r.sheetName === '11A')).toBe(false);
   });
 });

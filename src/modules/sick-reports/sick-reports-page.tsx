@@ -65,6 +65,13 @@ import { applySickReportAttendance } from '@/services/attendance-integration';
 import { countSchoolDays } from '@/services/db/rules';
 import { formatDate } from '@/lib/date';
 import { classLabel, gradeLabel } from '@/lib/school-labels';
+import {
+  GRADES,
+  SCHOOL_LEVELS,
+  SCHOOL_LEVEL_GRADES,
+  schoolLevelLabelKey,
+  type SchoolLevel,
+} from '@/lib/constants';
 import { errorMessage } from '@/lib/utils';
 import type { EntityOf } from '@/types/domain';
 
@@ -72,7 +79,9 @@ export function SickReportsPage() {
   const { t, i18n } = useTranslation();
   const language = i18n.language.startsWith('km') ? 'km' : 'en';
   const reports = useCollection('sickReports');
-  const rows = useStudentRows();
+  const year = useSelectedAcademicYear();
+  const classes = useClassesForYear(year?.id);
+  const rows = useStudentRows(year?.id);
   const events = useCollection('calendarEvents');
   const school = useSchool();
   const { can } = usePermissions();
@@ -83,11 +92,60 @@ export function SickReportsPage() {
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
 
+  const [filterLevel, setFilterLevel] = useState<SchoolLevel | 'ALL'>('ALL');
+  const [filterGrade, setFilterGrade] = useState<string>('ALL');
+  const [filterClassId, setFilterClassId] = useState<string>('ALL');
+
+  const availableGrades = useMemo(() => {
+    if (filterLevel === 'ALL') return GRADES;
+    return SCHOOL_LEVEL_GRADES[filterLevel];
+  }, [filterLevel]);
+
+  const availableClasses = useMemo(() => {
+    return classes.filter((c) => {
+      if (filterLevel !== 'ALL' && !SCHOOL_LEVEL_GRADES[filterLevel].includes(c.gradeNumber)) {
+        return false;
+      }
+      if (filterGrade !== 'ALL' && c.gradeNumber !== Number(filterGrade)) {
+        return false;
+      }
+      return true;
+    });
+  }, [classes, filterLevel, filterGrade]);
+
+  const filteredReports = useMemo(() => {
+    const studentRowMap = new Map(rows.map((row) => [row.student.id, row]));
+    return reports.filter((report) => {
+      if (report.deleted) return false;
+      const sRow = studentRowMap.get(report.studentId);
+      const grade = sRow?.enrollment?.gradeNumber;
+      const clsId = sRow?.schoolClass?.id;
+
+      if (filterLevel !== 'ALL') {
+        const allowedGrades = SCHOOL_LEVEL_GRADES[filterLevel];
+        if (grade == null || !allowedGrades.includes(grade)) return false;
+      }
+      if (filterGrade !== 'ALL') {
+        if (grade !== Number(filterGrade)) return false;
+      }
+      if (filterClassId !== 'ALL') {
+        if (clsId !== filterClassId) return false;
+      }
+      return true;
+    });
+  }, [reports, rows, filterLevel, filterGrade, filterClassId]);
+
   async function handleExport(format: 'xlsx' | 'csv' | 'drive') {
     setExporting(true);
     try {
       const db = getDb();
-      const rosters = prepareOfficialSickRosters(db);
+      const rosters = prepareOfficialSickRosters(db, {
+        academicYearId: year?.id,
+        schoolLevel: filterLevel === 'ALL' ? null : filterLevel,
+        gradeNumber: filterGrade === 'ALL' ? null : Number(filterGrade),
+        classId: filterClassId === 'ALL' ? null : filterClassId,
+        language,
+      });
       const fileName = `បញ្ជីសិស្សឈឺ-${cambodiaToday()}`;
       if (format === 'csv') {
         exportOfficialRosterCsv(rosters, fileName);
@@ -287,8 +345,64 @@ export function SickReportsPage() {
           </div>
         }
       />
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          value={filterLevel}
+          onValueChange={(val) => {
+            setFilterLevel(val as SchoolLevel | 'ALL');
+            setFilterGrade('ALL');
+            setFilterClassId('ALL');
+          }}
+        >
+          <SelectTrigger className="w-[180px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">{t('schoolLevels.ALL', 'កម្រិតទាំងអស់')}</SelectItem>
+            {SCHOOL_LEVELS.map((level) => (
+              <SelectItem key={level} value={level}>
+                {t(schoolLevelLabelKey(level))}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={filterGrade}
+          onValueChange={(val) => {
+            setFilterGrade(val);
+            setFilterClassId('ALL');
+          }}
+        >
+          <SelectTrigger className="w-[150px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">{t('grades.allGrades', 'ថ្នាក់ទាំងអស់')}</SelectItem>
+            {availableGrades.map((num) => (
+              <SelectItem key={num} value={String(num)}>
+                {gradeLabel(num)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={filterClassId} onValueChange={setFilterClassId}>
+          <SelectTrigger className="w-[150px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">{t('common.allClasses', 'បន្ទប់ទាំងអស់')}</SelectItem>
+            {availableClasses.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {classLabel(c)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <DataTable
-        data={reports}
+        data={filteredReports}
         columns={columns}
         getRowId={(report) => report.id}
         searchPlaceholder={t('common.searchPlaceholder')}

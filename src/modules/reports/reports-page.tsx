@@ -48,7 +48,13 @@ import {
   exportOfficialRosterXlsx,
   exportOfficialRosterCsv,
 } from '@/services/exports/export';
-import { GRADES } from '@/lib/constants';
+import {
+  GRADES,
+  SCHOOL_LEVELS,
+  SCHOOL_LEVEL_GRADES,
+  schoolLevelLabelKey,
+  type SchoolLevel,
+} from '@/lib/constants';
 import { errorMessage } from '@/lib/utils';
 
 export function ReportsPage() {
@@ -58,6 +64,7 @@ export function ReportsPage() {
   const school = useSchool();
   const { can, role } = usePermissions();
   const [reportId, setReportId] = useState<ReportId>('studentRoster');
+  const [schoolLevel, setSchoolLevel] = useState<SchoolLevel | 'ALL'>('ALL');
   const [grade, setGrade] = useState<string>('all');
   const [classId, setClassId] = useState<string>('all');
   const [date, setDate] = useState('');
@@ -82,13 +89,27 @@ export function ReportsPage() {
     'studentsByClass',
     'studentRoster',
     'teacherAssignments',
+    'sickSummary',
   ].includes(reportId);
   const needsStudent = reportId === 'attendanceByStudent';
 
+  const availableGrades = useMemo(() => {
+    if (schoolLevel === 'ALL') return GRADES;
+    return SCHOOL_LEVEL_GRADES[schoolLevel];
+  }, [schoolLevel]);
+
   const filteredClasses = useMemo(
     () =>
-      grade === 'all' ? classes : classes.filter((item) => item.gradeNumber === Number(grade)),
-    [classes, grade],
+      classes.filter((item) => {
+        if (schoolLevel !== 'ALL' && !SCHOOL_LEVEL_GRADES[schoolLevel].includes(item.gradeNumber)) {
+          return false;
+        }
+        if (grade !== 'all' && item.gradeNumber !== Number(grade)) {
+          return false;
+        }
+        return true;
+      }),
+    [classes, schoolLevel, grade],
   );
 
   const canRun =
@@ -104,6 +125,7 @@ export function ReportsPage() {
         t,
         filters: {
           academicYearId: selectedYear?.id ?? '',
+          schoolLevel: schoolLevel === 'ALL' ? null : schoolLevel,
           gradeNumber: grade === 'all' ? null : Number(grade),
           classId: classId === 'all' ? null : classId,
           date: date || undefined,
@@ -128,10 +150,12 @@ export function ReportsPage() {
         const db = getDb();
         const rosters = prepareOfficialSickRosters(db, {
           academicYearId: selectedYear?.id,
+          schoolLevel: schoolLevel === 'ALL' ? null : schoolLevel,
           gradeNumber: grade === 'all' ? null : Number(grade),
           classId: classId === 'all' ? null : classId,
           startDate: startDate || selectedYear?.startDate,
           endDate: endDate || selectedYear?.endDate,
+          language,
         });
         if (kind === 'csv') exportOfficialRosterCsv(rosters, fileName);
         else exportOfficialRosterXlsx(rosters, fileName);
@@ -143,8 +167,10 @@ export function ReportsPage() {
         const db = getDb();
         const rosters = prepareOfficialStudentRosters(db, {
           academicYearId: selectedYear?.id,
+          schoolLevel: schoolLevel === 'ALL' ? null : schoolLevel,
           gradeNumber: grade === 'all' ? null : Number(grade),
           classId: classId === 'all' ? null : classId,
+          language,
         });
         if (kind === 'csv') exportOfficialRosterCsv(rosters, fileName);
         else exportOfficialRosterXlsx(rosters, fileName);
@@ -245,6 +271,31 @@ export function ReportsPage() {
 
             <FormGrid columns={1} className="gap-3">
               {needsGrade ? (
+                <Field label={t('schoolLevels.filterLevel', 'កម្រិតសិក្សា / School Level')}>
+                  <Select
+                    value={schoolLevel}
+                    onValueChange={(value) => {
+                      setSchoolLevel(value as SchoolLevel | 'ALL');
+                      setGrade('all');
+                      setClassId('all');
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">{t('schoolLevels.ALL', 'កម្រិតទាំងអស់')}</SelectItem>
+                      {SCHOOL_LEVELS.map((level) => (
+                        <SelectItem key={level} value={level}>
+                          {t(schoolLevelLabelKey(level))}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              ) : null}
+
+              {needsGrade ? (
                 <Field label={t('dashboard.filterGrade')}>
                   <Select
                     value={grade}
@@ -258,7 +309,7 @@ export function ReportsPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">{t('grades.allGrades')}</SelectItem>
-                      {GRADES.map((number) => (
+                      {availableGrades.map((number) => (
                         <SelectItem key={number} value={String(number)}>
                           {gradeLabel(number)}
                         </SelectItem>

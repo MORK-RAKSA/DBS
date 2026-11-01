@@ -5,6 +5,7 @@ import type { ExportColumn, ExportRow } from '@/services/exports/export';
 import { cambodiaToday, enumerateDates, formatDate, monthKey } from '@/lib/date';
 import { PermissionError, AppError } from '@/services/db/errors';
 import type { AttendanceStatus } from '@/types/domain';
+import { SCHOOL_LEVEL_GRADES, type SchoolLevel } from '@/lib/constants';
 
 export const REPORT_IDS = [
   'studentRoster',
@@ -25,6 +26,7 @@ export type ReportId = (typeof REPORT_IDS)[number];
 
 export interface ReportFilters {
   academicYearId: string;
+  schoolLevel?: SchoolLevel | 'ALL' | null;
   gradeNumber?: number | null;
   classId?: string | null;
   date?: string;
@@ -101,9 +103,22 @@ export function buildReport(
   const yearEnrollments = enrollments.filter(
     (item) => item.academicYearId === filters.academicYearId && item.status === 'ACTIVE',
   );
+
+  const levelGrades =
+    filters.schoolLevel && filters.schoolLevel !== 'ALL'
+      ? SCHOOL_LEVEL_GRADES[filters.schoolLevel]
+      : null;
+
+  const isGradeMatch = (grade: number | undefined | null) => {
+    if (grade == null) return false;
+    if (levelGrades && !levelGrades.includes(grade)) return false;
+    if (filters.gradeNumber != null && grade !== filters.gradeNumber) return false;
+    return true;
+  };
+
   const filteredEnrollments = yearEnrollments.filter(
     (item) =>
-      (filters.gradeNumber == null || item.gradeNumber === filters.gradeNumber) &&
+      isGradeMatch(item.gradeNumber) &&
       (!filters.classId || item.classId === filters.classId),
   );
 
@@ -182,7 +197,7 @@ export function buildReport(
         { key: 'female', label: t('genders.FEMALE'), width: 12 },
       ];
       const rows: ExportRow[] = Array.from({ length: 13 }, (_, index) => index)
-        .filter((grade) => filters.gradeNumber == null || grade === filters.gradeNumber)
+        .filter((grade) => isGradeMatch(grade))
         .map((grade) => {
           const list = filteredEnrollments.filter((item) => item.gradeNumber === grade);
           return {
@@ -214,7 +229,7 @@ export function buildReport(
         .filter((item) => item.academicYearId === filters.academicYearId && !item.deleted)
         .filter(
           (item) =>
-            (filters.gradeNumber == null || item.gradeNumber === filters.gradeNumber) &&
+            isGradeMatch(item.gradeNumber) &&
             (!filters.classId || item.id === filters.classId),
         )
         .sort((a, b) => a.gradeNumber - b.gradeNumber || a.label.localeCompare(b.label))
@@ -453,10 +468,8 @@ export function buildReport(
         .list('teachingAssignments')
         .filter((assignment) => assignment.academicYearId === filters.academicYearId)
         .filter((assignment) => !filters.classId || assignment.classId === filters.classId)
-        .filter(
-          (assignment) =>
-            filters.gradeNumber == null ||
-            classMap.get(assignment.classId)?.gradeNumber === filters.gradeNumber,
+        .filter((assignment) =>
+          isGradeMatch(classMap.get(assignment.classId)?.gradeNumber),
         )
         .map((assignment) => ({
           teacher: teacherMap.get(assignment.teacherId)?.khmerName ?? '',
@@ -538,7 +551,7 @@ export function buildReport(
           (item) =>
             item.academicYearId === filters.academicYearId &&
             inFilteredClass(item.classId) &&
-            (filters.gradeNumber == null || item.gradeNumber === filters.gradeNumber) &&
+            isGradeMatch(item.gradeNumber) &&
             (item.status === 'TRANSFERRED' || item.status === 'WITHDRAWN'),
         )
         .map((item) => ({
@@ -570,7 +583,7 @@ export function buildReport(
           (decision) =>
             decision.fromAcademicYearId === filters.academicYearId &&
             inFilteredClass(decision.fromClassId) &&
-            (filters.gradeNumber == null || decision.fromGrade === filters.gradeNumber),
+            isGradeMatch(decision.fromGrade),
         )
         .map((decision) => ({
           student: studentMap.get(decision.studentId)?.khmerName ?? '',
