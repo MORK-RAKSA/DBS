@@ -22,6 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/primitives';
 import { EmptyState } from '@/components/feedback/empty-state';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
 export interface DataTableProps<T> {
@@ -58,6 +59,7 @@ export function DataTable<T>({
   const { t } = useTranslation();
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = React.useState('');
+  const [detailRowId, setDetailRowId] = React.useState<string | null>(null);
 
   const table = useReactTable({
     data,
@@ -83,6 +85,11 @@ export function DataTable<T>({
   });
 
   const rows = table.getRowModel().rows;
+  const detailRow = detailRowId ? table.getRowModel().rows.find((r) => r.id === detailRowId) : null;
+  const detailCells = detailRow
+    ? detailRow.getVisibleCells().filter((cell) => cell.column.id !== 'actions')
+    : [];
+  const INTERACTIVE = 'button,a,input,select,textarea,label,[role="menuitem"],[role="checkbox"],[role="combobox"],[data-no-row-click]';
 
   return (
     <div className={cn('space-y-3', className)}>
@@ -144,8 +151,21 @@ export function DataTable<T>({
               {rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                  className={onRowClick ? 'cursor-pointer' : undefined}
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+                    if (onRowClick) onRowClick(row.original);
+                    else setDetailRowId(row.id);
+                  }}
+                  className="cursor-pointer"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      if (onRowClick) onRowClick(row.original);
+                      else setDetailRowId(row.id);
+                    }
+                  }}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
@@ -189,6 +209,32 @@ export function DataTable<T>({
           </div>
         </div>
       ) : null}
+      <Dialog open={Boolean(detailRow)} onOpenChange={(open) => !open && setDetailRowId(null)}>
+        {detailRow ? (
+          <DialogContent className="sm:max-w-xl">
+            <DialogHeader>
+              <DialogTitle>
+                {flexRender(detailCells[0]?.column.columnDef.cell, detailCells[0]?.getContext() as never)}
+              </DialogTitle>
+            </DialogHeader>
+            <dl className="max-h-[65vh] space-y-3 overflow-y-auto pr-1">
+              {detailCells.map((cell) => {
+                const header = cell.column.columnDef.header;
+                return (
+                  <div key={cell.id} className="grid gap-1 border-b pb-2 last:border-0 sm:grid-cols-3 sm:gap-3">
+                    <dt className="text-xs font-medium text-muted-foreground">
+                      {typeof header === 'string' ? header : cell.column.id}
+                    </dt>
+                    <dd className="text-sm sm:col-span-2">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </div>
   );
 }
