@@ -381,26 +381,26 @@ export function AppSidebar({
     >
       <div
         className={cn(
-          'flex shrink-0 items-center gap-3 border-b border-[#e3e1e3] px-3 pb-3 pt-3',
+          'relative flex shrink-0 flex-col items-center gap-2 border-b border-[#e3e1e3] px-3 pb-4 pt-5 text-center',
 
-          collapsed && 'lg:justify-center lg:px-2 lg:pb-5 lg:pt-6',
+          collapsed && 'lg:px-2 lg:pb-5 lg:pt-6',
         )}
       >
         <div
           className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white shadow-[0_3px_12px_rgba(0,0,0,0.035)]',
-            collapsed && 'lg:size-12',
+            'flex h-28 w-28 shrink-0 items-center justify-center rounded-3xl bg-white p-2 shadow-[0_3px_12px_rgba(0,0,0,0.05)]',
+            collapsed && 'lg:size-12 lg:rounded-2xl lg:p-1',
           )}
         >
           <img
             src="/school-crest.png"
             alt="School crest"
-            className="size-full object-contain p-1.2"
+            className="size-full object-contain"
           />
         </div>
 
-        <div className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
-          <p className="text-[14px] font-semibold leading-snug tracking-[-0.015em] text-[#242225] line-clamp-2">
+        <div className={cn('min-w-0 w-full', collapsed && 'lg:hidden')}>
+          <p className="text-[15px] font-semibold leading-snug tracking-[-0.015em] text-[#242225] line-clamp-2">
             {schoolName}
           </p>
 
@@ -410,7 +410,7 @@ export function AppSidebar({
         <button
           type="button"
 
-          className="ml-auto rounded-md p-1 text-muted-foreground hover:bg-muted lg:hidden"
+          className="absolute right-2 top-2 rounded-md p-1 text-muted-foreground hover:bg-muted lg:hidden"
 
           onClick={onCloseMobile}
 
