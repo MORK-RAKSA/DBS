@@ -81,7 +81,7 @@ type ViewMode = 'class' | 'teacher' | 'campus' | 'workload';
 export type EducationStage = 'kindergarten' | 'primary' | 'lowerSecondary' | 'highSchool';
 
 export function getEducationStage(gradeNumber: number): EducationStage {
-  if (gradeNumber === 0) return 'kindergarten';
+  if (gradeNumber <= 0) return 'kindergarten';
   if (gradeNumber <= 6) return 'primary';
   if (gradeNumber <= 9) return 'lowerSecondary';
   return 'highSchool';

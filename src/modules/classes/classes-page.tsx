@@ -76,7 +76,7 @@ export function ClassesPage() {
         cell: ({ row }) => (
           <div>
             <p className="font-medium">
-              {gradeLabel(row.original.gradeNumber)} · {row.original.label}
+              {classLabel(row.original)}
             </p>
             <p className="text-xs text-muted-foreground">
               {t('classes.room')}: {row.original.room || '—'}

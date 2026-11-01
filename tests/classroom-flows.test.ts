@@ -25,9 +25,11 @@ const semester = (patch: Partial<ClassAssessmentPeriod> = {}): ClassAssessmentPe
 
 describe('classroom display and ranking', () => {
   it('labels kindergarten without exposing its internal numeric grade', () => {
-    expect(gradeLabel(0, 'km')).toBe('ថ្នាក់មត្តេយ្យ');
-    expect(gradeLabel('0', 'en')).toBe('Kindergarten');
-    expect(classLabel({ gradeNumber: 0, label: 'A' }, 'en')).toBe('Kindergarten · A');
+    expect(gradeLabel(-3, 'km')).toBe('ថ្នាក់មត្តេយ្យទី១ (KD1)');
+    expect(gradeLabel(-3, 'en')).toBe('KD1');
+    expect(gradeLabel(-2, 'en')).toBe('KD2');
+    expect(gradeLabel(-1, 'en')).toBe('KD3');
+    expect(classLabel({ gradeNumber: -3, label: 'A' }, 'en')).toBe('KD1 A');
     expect(classLabel({ gradeNumber: 7, label: 'B' }, 'en')).toBe('7B');
   });
   it('ranks saved results, shares ties and leaves missing scores unranked', () => {
@@ -173,11 +175,11 @@ describe('calendar scope and school-wide access', () => {
   });
   it('requires class scope for staff reports and blocks full-school exports', async () => {
     const { db, yearId } = await createTestWorkspace();
-    const kg = await createClass(db, yearId, { gradeNumber: 0 });
+    const kg = await createClass(db, yearId, { gradeNumber: -3 });
     const other = await createClass(db, yearId);
     const student = await createStudent(db);
     const student2 = await createStudent(db, { khmerName: 'Other', dateOfBirth: '2012-01-01' });
-    await enroll(db, student.id, yearId, 0, kg.id);
+    await enroll(db, student.id, yearId, -3, kg.id);
     await enroll(db, student2.id, yearId, 5, other.id);
     db.actor = { ...db.actor!, role: 'STAFF', permissions: [] };
     const options = {
@@ -190,9 +192,9 @@ describe('calendar scope and school-wide access', () => {
     expect(() => exportFullSchool(db)).toThrow('SCHOOL_WIDE_EXPORT');
     const report = buildReport(db, {
       ...options,
-      filters: { ...options.filters, classId: kg.id, gradeNumber: 0 },
+      filters: { ...options.filters, classId: kg.id, gradeNumber: -3 },
     });
     expect(report.rows).toHaveLength(1);
-    expect(report.rows[0]).toMatchObject({ grade: 'Kindergarten', students: 1, classes: 1 });
+    expect(report.rows[0]).toMatchObject({ grade: 'KD1', students: 1, classes: 1 });
   });
 });

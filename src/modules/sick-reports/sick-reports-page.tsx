@@ -656,8 +656,7 @@ function SickForm({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">{t('schedule.allLevels')}</SelectItem>
-                  <SelectItem value="0">{gradeLabel(0, language)}</SelectItem>
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((g) => (
+                  {GRADES.map((g) => (
                     <SelectItem key={g} value={String(g)}>
                       {gradeLabel(g, language)}
                     </SelectItem>
