@@ -204,6 +204,15 @@ export interface RepositoryHost extends DatasetAccessor {
     action: RuleAction,
     options: { previous?: EntityOf<K>; enqueue: boolean },
   ): Promise<void>;
+  commitMany<K extends CollectionName>(
+    collection: K,
+    entries: {
+      record: EntityOf<K>;
+      action: RuleAction;
+      previous?: EntityOf<K>;
+    }[],
+    options: { enqueue: boolean },
+  ): Promise<void>;
   read<K extends CollectionName>(collection: K, id: string): EntityOf<K> | undefined;
   schemaFor<K extends CollectionName>(collection: K): ZodTypeAny;
 }
@@ -350,6 +359,48 @@ export class Repository<K extends CollectionName> {
     }
     await this.host.commit(this.name, record, 'create', { enqueue: true });
     return record;
+  }
+
+  async createMany(
+    inputs: { input: CreateInput<K>; id?: string }[],
+  ): Promise<EntityOf<K>[]> {
+    if (inputs.length === 0) return [];
+    const permissions = COLLECTION_PERMISSIONS[this.name];
+    this.assertPermission(permissions.create);
+    const actor = this.requireActor();
+    const timestamp = nowIso();
+    const schema = this.schema();
+
+    const records: EntityOf<K>[] = [];
+    for (const item of inputs) {
+      const parsed = schema.safeParse({
+        ...item.input,
+        id: item.id ?? uuid(),
+        schemaVersion: SCHEMA_VERSION,
+        revision: 1,
+        syncedRevision: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        createdBy: actor.id,
+        updatedBy: actor.id,
+        deleted: false,
+        deletedAt: null,
+        lastDeviceId: this.host.deviceId,
+      });
+      if (!parsed.success) {
+        throw new AppError('The record is invalid.', 'VALIDATION', {
+          issues: parsed.error.issues,
+        });
+      }
+      records.push(parsed.data as EntityOf<K>);
+    }
+
+    await this.host.commitMany(
+      this.name,
+      records.map((record) => ({ record, action: 'create' })),
+      { enqueue: true },
+    );
+    return records;
   }
 
   async update(id: string, patch: UpdatePatch<K>, expectedRevision?: number): Promise<EntityOf<K>> {

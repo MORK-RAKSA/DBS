@@ -10,6 +10,7 @@ import {
   type ConflictRecord,
   type EntityOf,
   type SchoolProfile,
+  type SyncOp,
   type SyncState,
 } from '@/types/domain';
 import {
@@ -359,6 +360,87 @@ export class SchoolDatabase implements RepositoryHost {
           entityType: collection,
           entityId: record.id,
           summary: describeEntity(collection, record as never),
+        }).catch(() => undefined);
+      }
+    });
+  }
+
+  async commitMany<K extends CollectionName>(
+    collection: K,
+    entries: {
+      record: EntityOf<K>;
+      action: RuleAction;
+      previous?: EntityOf<K>;
+    }[],
+    options: { enqueue: boolean },
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    await this.lock(collection, async () => {
+      const target = this.data.get(collection);
+      if (!target) throw new AppError('Unknown collection.', 'STORAGE');
+      const store = this.requireStore();
+
+      const opsToEnqueue: SyncOp[] = [];
+      const prepared: { record: EntityOf<K>; serialized: string }[] = [];
+
+      for (const entry of entries) {
+        const { record, action, previous = this.read(collection, record.id) } = entry;
+        validateRecord(
+          {
+            collection,
+            record: record as never,
+            previous: previous as never,
+            action,
+          },
+          this,
+        );
+        const sealed = await sealRecord(collection, record as never);
+        const serialized = JSON.stringify(sealed);
+        prepared.push({ record, serialized });
+        target.set(record.id, record as AnyRecord);
+
+        if (options.enqueue && !record.previewBatchId) {
+          opsToEnqueue.push({
+            opId: uuid(),
+            entityType: collection,
+            entityId: record.id,
+            baseRevision: (previous as { syncedRevision?: number } | undefined)?.syncedRevision ?? 0,
+            payload: serialized,
+            action: record.deleted ? 'DELETE' : 'UPSERT',
+            createdAt: nowIso(),
+            attempts: 0,
+            lastError: '',
+            status: 'PENDING',
+            nextAttemptAt: null,
+          });
+        }
+      }
+
+      // Write record files in parallel chunks of 50 for rapid I/O throughput
+      const CHUNK_SIZE = 50;
+      for (let i = 0; i < prepared.length; i += CHUNK_SIZE) {
+        const chunk = prepared.slice(i, i + CHUNK_SIZE);
+        await Promise.all(
+          chunk.map(({ record, serialized }) =>
+            store.writeText(recordPath(collection, record.id), serialized),
+          ),
+        );
+      }
+
+      // Enqueue to outbox in a single durable write
+      if (opsToEnqueue.length > 0) {
+        await this.outbox.enqueueMany(opsToEnqueue);
+      }
+
+      this.syncState.pendingCount = this.outbox.pendingCount();
+      this.bump();
+
+      if (collection !== 'auditEvents' && options.enqueue) {
+        await this.appendAudit({
+          action: 'BULK_IMPORT',
+          entityType: collection,
+          entityId: entries[0]?.record.id ?? 'bulk',
+          summary: `Batch imported ${entries.length} ${collection}`,
         }).catch(() => undefined);
       }
     });

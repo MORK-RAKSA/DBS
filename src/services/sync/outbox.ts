@@ -61,6 +61,20 @@ export class SyncOutbox {
     await this.persist();
   }
 
+  async enqueueMany(newOps: SyncOp[]): Promise<void> {
+    if (!this.loaded) await this.load();
+    if (newOps.length === 0) return;
+    const incomingSet = new Set(newOps.map((op) => `${op.entityType}:${op.entityId}`));
+    const incomingOpIds = new Set(newOps.map((op) => op.opId));
+    this.ops = this.ops.filter(
+      (candidate) =>
+        !incomingSet.has(`${candidate.entityType}:${candidate.entityId}`) &&
+        !incomingOpIds.has(candidate.opId),
+    );
+    this.ops.push(...newOps);
+    await this.persist();
+  }
+
   async markAttempt(
     opId: string,
     update: Partial<Pick<SyncOp, 'attempts' | 'lastError' | 'status' | 'nextAttemptAt'>>,

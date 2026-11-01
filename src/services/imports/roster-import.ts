@@ -2,6 +2,8 @@ import XLSX from 'xlsx-js-style';
 import { emptyAddress } from '@/data/cambodia';
 import { KHMER_CLASS_LETTERS } from '@/lib/constants';
 import { KHMER_MONTHS } from '@/services/exports/export';
+import { uuid } from '@/lib/id';
+import type { CreateInput } from '@/services/db/repository';
 import type { SchoolDatabase } from '@/services/db/database';
 import type { Student } from '@/types/domain';
 
@@ -446,48 +448,91 @@ export async function runRosterImport(
   };
 
   let done = 0;
-  for (const row of plan.ready) {
-    try {
-      const classId = await ensureClass(row.gradeNumber, row.classLabel);
-      const code = row.studentCode || generateCode();
-      usedCodes.add(code.toLowerCase());
-      const student = await db.repos.students.create({
-        studentCode: code,
-        khmerName: row.khmerName,
-        englishName: row.englishName,
-        gender: row.gender,
-        dateOfBirth: row.dateOfBirth,
-        placeOfBirth: '',
-        nationality: 'Khmer',
-        phoneNumber: '',
-        telegram: '',
-        address: emptyAddress(),
-        photoFileId: null,
-        enrollmentDate: options.enrollmentDate,
-        status: 'ACTIVE',
-        notes: row.notes,
-        documentFileIds: [],
-        emergencyContacts: [],
-      });
-      await db.repos.studentEnrollments.create({
-        studentId: student.id,
-        academicYearId: options.academicYearId,
-        gradeNumber: row.gradeNumber,
-        classId,
-        status: 'ACTIVE',
-        enrolledAt: options.enrollmentDate,
-        endedAt: null,
-        outcome: null,
-        notes: '',
-      });
-      result.created += 1;
-    } catch (cause) {
-      result.failed.push({
-        row,
-        message: cause instanceof Error ? cause.message : String(cause),
-      });
+  const CHUNK_SIZE = 100;
+  for (let i = 0; i < plan.ready.length; i += CHUNK_SIZE) {
+    const chunk = plan.ready.slice(i, i + CHUNK_SIZE);
+    const studentInputs: { input: CreateInput<'students'>; id: string }[] = [];
+    const enrollmentInputs: { input: CreateInput<'studentEnrollments'>; id: string }[] = [];
+    const chunkRows: RosterImportRow[] = [];
+
+    for (const row of chunk) {
+      try {
+        const classId = await ensureClass(row.gradeNumber, row.classLabel);
+        const code = row.studentCode || generateCode();
+        usedCodes.add(code.toLowerCase());
+        const studentId = uuid();
+
+        studentInputs.push({
+          id: studentId,
+          input: {
+            studentCode: code,
+            khmerName: row.khmerName,
+            englishName: row.englishName,
+            gender: row.gender,
+            dateOfBirth: row.dateOfBirth,
+            placeOfBirth: '',
+            nationality: 'Khmer',
+            phoneNumber: '',
+            telegram: '',
+            address: emptyAddress(),
+            photoFileId: null,
+            enrollmentDate: options.enrollmentDate,
+            status: 'ACTIVE',
+            notes: row.notes,
+            documentFileIds: [],
+            emergencyContacts: [],
+          },
+        });
+
+        enrollmentInputs.push({
+          id: uuid(),
+          input: {
+            studentId,
+            academicYearId: options.academicYearId,
+            gradeNumber: row.gradeNumber,
+            classId,
+            status: 'ACTIVE',
+            enrolledAt: options.enrollmentDate,
+            endedAt: null,
+            outcome: null,
+            notes: '',
+          },
+        });
+
+        chunkRows.push(row);
+      } catch (cause) {
+        result.failed.push({
+          row,
+          message: cause instanceof Error ? cause.message : String(cause),
+        });
+      }
     }
-    done += 1;
+
+    try {
+      if (studentInputs.length > 0) {
+        await db.repos.students.createMany(studentInputs);
+        await db.repos.studentEnrollments.createMany(enrollmentInputs);
+        result.created += studentInputs.length;
+      }
+    } catch (batchError) {
+      // Fallback: if batch encounters an error, process remaining individually to isolate failures
+      for (let j = 0; j < studentInputs.length; j += 1) {
+        try {
+          await db.repos.students.create(studentInputs[j]!.input, { id: studentInputs[j]!.id });
+          await db.repos.studentEnrollments.create(enrollmentInputs[j]!.input, {
+            id: enrollmentInputs[j]!.id,
+          });
+          result.created += 1;
+        } catch (singleCause) {
+          result.failed.push({
+            row: chunkRows[j]!,
+            message: singleCause instanceof Error ? singleCause.message : String(singleCause),
+          });
+        }
+      }
+    }
+
+    done += chunk.length;
     options.onProgress?.(done, plan.ready.length);
   }
   return result;

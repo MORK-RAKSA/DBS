@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, Upload, UploadCloud } from 'lucide-react';
+import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, Trash2, Upload, UploadCloud, AlertTriangle } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { ArchiveDialog } from '@/components/data/archive-dialog';
 import { PageHeader } from '@/components/layout/page-header';
@@ -11,6 +11,13 @@ import { DataTable } from '@/components/data/data-table';
 import { StatusBadge } from '@/components/data/status-badge';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/primitives';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,9 +56,37 @@ export function StudentsPage() {
   const [classFilter, setClassFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [archiveTarget, setArchiveTarget] = useState<EntityOf<'students'> | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EntityOf<'students'> | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const { assignedClassIds } = useTeacherScope();
+
+  async function handleDeleteStudent(target: EntityOf<'students'>) {
+    setDeletingBusy(true);
+    try {
+      const db = getDb();
+      const enrollments = db
+        .list('studentEnrollments')
+        .filter((e) => e.studentId === target.id && !e.deleted);
+      for (const e of enrollments) {
+        await db.repos.studentEnrollments.remove(e.id);
+      }
+      const links = db
+        .list('studentGuardians')
+        .filter((l) => l.studentId === target.id && !l.deleted);
+      for (const l of links) {
+        await db.repos.studentGuardians.remove(l.id);
+      }
+      await db.repos.students.remove(target.id);
+      toast.success(t('common.savedLocally'));
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setDeletingBusy(false);
+    }
+  }
 
   const availableClasses = useMemo(() => {
     if (!assignedClassIds) return classes;
@@ -118,6 +153,8 @@ export function StudentsPage() {
 
   const filtered = useMemo(() => {
     return rows.filter((row) => {
+      if (row.student.deleted) return false;
+      if (statusFilter === 'ALL' && row.student.status === 'ARCHIVED') return false;
       if (assignedClassIds && (!row.enrollment?.classId || !assignedClassIds.has(row.enrollment.classId))) {
         return false;
       }
@@ -232,11 +269,23 @@ export function StudentsPage() {
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
+                    className="text-muted-foreground"
                     onClick={() => setArchiveTarget(row.original.student)}
                   >
                     <Archive className="size-4" />
                     {t('students.archive')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {can('STUDENT_DELETE') ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onClick={() => setDeleteTarget(row.original.student)}
+                  >
+                    <Trash2 className="size-4" />
+                    {t('common.delete', 'Delete')}
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -248,7 +297,7 @@ export function StudentsPage() {
     [t, navigate, can],
   );
 
-  const archivedCount = allStudents.length - rows.filter((row) => row.student).length;
+  const archivedCount = allStudents.filter((s) => !s.deleted && s.status === 'ARCHIVED').length;
 
   return (
     <div>
@@ -361,7 +410,7 @@ export function StudentsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">{t('students.filterStatus')}</SelectItem>
-                {['ACTIVE', 'TRANSFERRED', 'GRADUATED', 'WITHDRAWN'].map((status) => (
+                {['ACTIVE', 'TRANSFERRED', 'GRADUATED', 'WITHDRAWN', 'ARCHIVED'].map((status) => (
                   <SelectItem key={status} value={status}>
                     {t(`status.${status}`)}
                   </SelectItem>
@@ -382,6 +431,45 @@ export function StudentsPage() {
           onClose={() => setArchiveTarget(null)}
         />
       ) : null}
+
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(val) => !val && setDeleteTarget(null)}>
+        {deleteTarget ? (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="size-5" />
+                <span>{t('students.deleteTitle', 'Delete Student')}</span>
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 py-2 text-sm">
+              <p>
+                {t('students.deleteConfirm', 'Are you sure you want to delete')}{' '}
+                <span className="font-semibold">{deleteTarget.khmerName}</span>
+                {deleteTarget.studentCode ? ` (${deleteTarget.studentCode})` : ''}?
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'students.deleteWarning',
+                  'This will remove the student, class enrollments, and guardian links from active listings.',
+                )}
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deletingBusy}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => void handleDeleteStudent(deleteTarget)}
+                loading={deletingBusy}
+              >
+                <Trash2 className="size-4" />
+                {t('common.delete')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

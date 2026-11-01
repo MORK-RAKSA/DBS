@@ -13,6 +13,8 @@ import {
   Search,
   X,
   Plus,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
@@ -71,9 +73,37 @@ export function StudentDetailPage() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [classId, setClassId] = useState('');
   const [classSearch, setClassSearch] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const selected = classes.find((item) => item.id === classId);
 
   const student = students.find((item) => item.id === id);
+
+  async function handleDeleteStudent() {
+    if (!student) return;
+    setDeleting(true);
+    try {
+      const db = getDb();
+      const studentEnrollments = db
+        .list('studentEnrollments')
+        .filter((e) => e.studentId === student.id && !e.deleted);
+      for (const e of studentEnrollments) {
+        await db.repos.studentEnrollments.remove(e.id);
+      }
+      const studentLinks = db
+        .list('studentGuardians')
+        .filter((l) => l.studentId === student.id && !l.deleted);
+      for (const l of studentLinks) {
+        await db.repos.studentGuardians.remove(l.id);
+      }
+      await db.repos.students.remove(student.id);
+      toast.success(t('common.savedLocally'));
+      navigate('/students');
+    } catch (err) {
+      toast.error(errorMessage(err));
+      setDeleting(false);
+    }
+  }
 
   const studentEnrollments = useMemo(
     () =>
@@ -179,6 +209,17 @@ export function StudentDetailPage() {
               <Button variant="outline" size="sm" onClick={() => setTransferOpen(true)}>
                 <CalendarDays className="size-4" />
                 {t('students.transferClass')}
+              </Button>
+            ) : null}
+            {can('STUDENT_DELETE') ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="size-4" />
+                {t('common.delete', 'Delete')}
               </Button>
             ) : null}
           </>
@@ -415,6 +456,44 @@ export function StudentDetailPage() {
             )}
             onClose={() => setTransferOpen(false)}
           />
+        ) : null}
+      </Dialog>
+      <Dialog open={deleteOpen} onOpenChange={(val) => !val && setDeleteOpen(false)}>
+        {deleteOpen ? (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="size-5" />
+                <span>{t('students.deleteTitle', 'Delete Student')}</span>
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 py-2 text-sm">
+              <p>
+                {t('students.deleteConfirm', 'Are you sure you want to delete')}{' '}
+                <span className="font-semibold">{student.khmerName}</span>
+                {student.studentCode ? ` (${student.studentCode})` : ''}?
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'students.deleteWarning',
+                  'This will remove the student, class enrollments, and guardian links from active listings.',
+                )}
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={deleting}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => void handleDeleteStudent()}
+                loading={deleting}
+              >
+                <Trash2 className="size-4" />
+                {t('common.delete')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
         ) : null}
       </Dialog>
       {/* Slide-in class detail view: list of students in the class with search. */}
