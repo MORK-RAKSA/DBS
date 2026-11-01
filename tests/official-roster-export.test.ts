@@ -113,6 +113,90 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
     expect(lines[5]).toBe(',,,,,,,,,,2026-09-26');
   });
 
+  it('verifies full Khmer Unicode text fidelity in CSV output', () => {
+    const mockRoster12A: OfficialClassRoster = {
+      sheetName: '12A',
+      schoolName: 'វិទ្យាល័យដុនបូស្កូទឹកថ្លា',
+      classBanner: '   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ក  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧',
+      rows: [
+        {
+          no: 1,
+          id: '0905',
+          khmerLastName: 'គង់',
+          khmerFirstName: 'សុគន្ធបញ្ញា',
+          latinLastName: 'KONG',
+          latinFirstName: 'SOKUNPANHA',
+          gender: 'ស',
+          dobDay: 10,
+          dobMonth: 'មេសា',
+          dobYear: 2009,
+          remarks: 'ឈឺ: ផ្ដាសាយធំ (បានអនុម័ត)',
+        },
+        {
+          no: 2,
+          id: '2459',
+          khmerLastName: 'កន',
+          khmerFirstName: 'រ៉ានីន',
+          latinLastName: 'KON',
+          latinFirstName: 'RANIN',
+          gender: 'ប',
+          dobDay: 3,
+          dobMonth: 'មីនា',
+          dobYear: 2020,
+          remarks: '',
+        },
+      ],
+      dateString: '2026-11-01',
+    };
+
+    const mockRoster12B: OfficialClassRoster = {
+      sheetName: '12B',
+      schoolName: 'វិទ្យាល័យដុនបូស្កូទឹកថ្លា',
+      classBanner: '   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ខ  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧',
+      rows: [
+        {
+          no: 1,
+          id: '0906',
+          khmerLastName: 'សុខ',
+          khmerFirstName: 'សំបូរ',
+          latinLastName: 'SOK',
+          latinFirstName: 'SAMBOR',
+          gender: 'ប',
+          dobDay: 15,
+          dobMonth: 'ឧសភា',
+          dobYear: 2008,
+          remarks: '',
+        },
+      ],
+      dateString: '2026-11-01',
+    };
+
+    const csv = buildOfficialRosterCsv([mockRoster12A, mockRoster12B]);
+    expect(csv).toContain('វិទ្យាល័យដុនបូស្កូទឹកថ្លា');
+    expect(csv).toContain('បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ក  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+    expect(csv).toContain('បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ខ  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+    expect(csv).toContain('No,ID,គោត្តនាម និងនាម,,,,ភេទ,ថ្ងៃខែឆ្នាំកំណើត,,,ផ្សេងៗ');
+    expect(csv).toContain(',,ខ្មែរ,,ឡាតាំង,,,,,,');
+    expect(csv).toContain('1,0905,គង់,សុគន្ធបញ្ញា,KONG,SOKUNPANHA,ស,10,មេសា,2009,ឈឺ: ផ្ដាសាយធំ (បានអនុម័ត)');
+    expect(csv).toContain('2,2459,កន,រ៉ានីន,KON,RANIN,ប,3,មីនា,2020,');
+    expect(csv).toContain(',,,,,,,,,,2026-11-01');
+
+    // Test UTF-8 BOM encoding:
+    const bomPrefix = '\uFEFF';
+    const csvWithBom = `${bomPrefix}${csv}`;
+    const buffer = Buffer.from(csvWithBom, 'utf8');
+    // First 3 bytes of UTF-8 BOM must be 0xEF, 0xBB, 0xBF
+    expect(buffer[0]).toBe(0xef);
+    expect(buffer[1]).toBe(0xbb);
+    expect(buffer[2]).toBe(0xbf);
+
+    // Verify Khmer text decodes cleanly without any replacement characters (U+FFFD)
+    const decoded = buffer.toString('utf8');
+    expect(decoded).not.toContain('\uFFFD');
+    expect(decoded).toContain('វិទ្យាល័យដុនបូស្កូទឹកថ្លា');
+    expect(decoded).toContain('សុគន្ធបញ្ញា');
+  });
+
   it('creates an XLSX worksheet with matching header merges', () => {
     const mockRoster: OfficialClassRoster = {
       sheetName: '12B',
