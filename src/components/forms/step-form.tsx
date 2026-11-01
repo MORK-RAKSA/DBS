@@ -20,6 +20,7 @@ export function StepFormShell({
   steps,
   activeIndex,
   stepErrors = [],
+  showSummary = true,
   onStepChange,
   children,
   footer,
@@ -27,6 +28,7 @@ export function StepFormShell({
   steps: FormStep[];
   activeIndex: number;
   stepErrors?: string[][];
+  showSummary?: boolean;
   maxIndex?: number;
   onStepChange: (index: number) => void;
   children: ReactNode;
@@ -94,7 +96,7 @@ export function StepFormShell({
         />
       </div>
 
-      {stepErrors.some((errors) => errors.length > 0) ? (
+      {showSummary && stepErrors.some((errors) => errors.length > 0) ? (
         <div
           role="alert"
           className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"

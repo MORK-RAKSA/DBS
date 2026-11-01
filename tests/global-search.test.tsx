@@ -116,6 +116,79 @@ describe('GlobalSearch grade and class display', () => {
     fireEvent.change(input, { target: { value: 'lina' } });
 
     expect(screen.getByText('លីណា')).toBeInTheDocument();
-    expect(screen.getByText('Kindergarten 1 · KG1 A')).toBeInTheDocument();
+    expect(screen.getByText('KD1 · KD1 A')).toBeInTheDocument();
+  });
+
+  it('searches students by guardian name and phone number', async () => {
+    await i18n.changeLanguage('en');
+    const { db, yearId } = await createTestWorkspace();
+    setRuntimeDbForTesting(db);
+
+    const cls = await createClass(db, yearId, { gradeNumber: 8, label: 'A' });
+    const student = await createStudent(db, {
+      studentCode: 'DBT-2026-0005',
+      khmerName: 'ចាន់ តារា',
+      englishName: 'Dara Chan',
+      phoneNumber: '011223344',
+      telegram: '@darachan',
+    });
+    await enroll(db, student.id, yearId, 8, cls.id);
+
+    const guardian = await db.repos.guardians.create({
+      khmerName: 'ចាន់ វិបុល',
+      englishName: 'Vibol Chan',
+      phone: '092888999',
+      alternatePhone: '088111222',
+      occupation: '',
+      hasSeparateAddress: false,
+      gender: 'MALE',
+      address: {
+        datasetVersion: 'test',
+        provinceCode: '',
+        districtCode: '',
+        communeCode: '',
+        villageCode: '',
+        houseNumber: '',
+        street: '',
+      },
+      notes: '',
+      photoFileId: null,
+    });
+    await db.repos.studentGuardians.create({
+      studentId: student.id,
+      guardianId: guardian.id,
+      relationship: 'FATHER',
+      isPrimary: true,
+      isEmergency: true,
+      priority: 1,
+      notes: '',
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <GlobalSearch open={true} onOpenChange={() => {}} />
+      </MemoryRouter>,
+    );
+
+    const input = screen.getByPlaceholderText(/search/i);
+
+    // Search by guardian phone number
+    fireEvent.change(input, { target: { value: '092888999' } });
+    expect(screen.getByText('ចាន់ តារា')).toBeInTheDocument();
+    expect(screen.getByText(/Guardian: ចាន់ វិបុល/)).toBeInTheDocument();
+
+    // Search by guardian name
+    fireEvent.change(input, { target: { value: 'វិបុល' } });
+    expect(screen.getByText('ចាន់ តារា')).toBeInTheDocument();
+
+    // Search by student phone number
+    fireEvent.change(input, { target: { value: '011223344' } });
+    expect(screen.getByText('ចាន់ តារា')).toBeInTheDocument();
+
+    // Search by telegram
+    fireEvent.change(input, { target: { value: 'darachan' } });
+    expect(screen.getByText('ចាន់ តារា')).toBeInTheDocument();
+
+    unmount();
   });
 });

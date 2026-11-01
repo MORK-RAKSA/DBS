@@ -24,9 +24,8 @@ import {
 import { FormGrid } from '@/components/forms/field';
 import { Field } from '@/components/forms/field';
 import { AddressFields } from '@/components/forms/address-fields';
-import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { useAddressDataset } from '@/hooks/use-address-data';
-import { emptyAddress, getProvinces } from '@/data/cambodia';
+import { emptyAddress, formatAddress } from '@/data/cambodia';
 import { useClassesForYear, useSelectedAcademicYear, useSchool } from '@/hooks/use-data';
 import { getDb, getDbOrNull } from '@/services/runtime';
 import { errorMessage } from '@/lib/utils';
@@ -56,8 +55,11 @@ const formSchema = z
     englishName: z.string().default(''),
     gender: genderSchema,
     dateOfBirth: isoDate,
-    placeOfBirth: z.string().max(160).default(''),
+    placeOfBirth: z.string().max(300).default(''),
+    birthAddress: cambodiaAddress.optional(),
     nationality: z.string().max(60).default('Khmer'),
+    phoneNumber: z.string().max(40).default(''),
+    telegram: z.string().max(80).default(''),
     enrollmentDate: isoDate,
     status: studentStatus,
     gradeNumber: z.number().int().min(-3).max(12),
@@ -109,7 +111,7 @@ export function StudentForm({
   const db = getDbOrNull();
   const [step, setStep] = useState(0);
   const [maxReached, setMaxReached] = useState(0);
-  const [validationShown, setValidationShown] = useState(false);
+  const [saveAttempted, setSaveAttempted] = useState(false);
 
   const initialGuardian = useMemo(() => {
     if (!student || !db) {
@@ -166,7 +168,10 @@ export function StudentForm({
       gender: student?.gender ?? 'MALE',
       dateOfBirth: student?.dateOfBirth ?? '2015-01-01',
       placeOfBirth: student?.placeOfBirth ?? '',
+      birthAddress: student?.birthAddress ?? emptyAddress(dataset?.version ?? ''),
       nationality: student?.nationality ?? 'Khmer',
+      phoneNumber: student?.phoneNumber ?? '',
+      telegram: student?.telegram ?? '',
       enrollmentDate: student?.enrollmentDate ?? cambodiaToday(),
       status: student?.status ?? 'ACTIVE',
       gradeNumber: existingEnrollment?.gradeNumber ?? 7,
@@ -184,31 +189,6 @@ export function StudentForm({
     resolver: zodResolver(formSchema),
     defaultValues: defaults,
   });
-
-  const placeOfBirthValue = form.watch('placeOfBirth');
-  const placeOfBirthOptions: ComboboxOption[] = useMemo(() => {
-    if (!dataset) return [];
-    const provinces = getProvinces(dataset);
-    const opts: ComboboxOption[] = provinces.map((p) => ({
-      value: language === 'km' ? p.km : p.en,
-      label: language === 'km' ? `${p.km} (${p.en})` : `${p.en} (${p.km})`,
-      hint: language === 'km' ? p.en : p.km,
-    }));
-    if (placeOfBirthValue) {
-      const match = provinces.find((p) => p.km === placeOfBirthValue || p.en === placeOfBirthValue);
-      if (match) {
-        if (!opts.some((o) => o.value === placeOfBirthValue)) {
-          opts.unshift({
-            value: placeOfBirthValue,
-            label: language === 'km' ? `${match.km} (${match.en})` : `${match.en} (${match.km})`,
-          });
-        }
-      } else if (!opts.some((o) => o.value === placeOfBirthValue)) {
-        opts.unshift({ value: placeOfBirthValue, label: placeOfBirthValue });
-      }
-    }
-    return opts;
-  }, [dataset, language, placeOfBirthValue]);
 
   const gradeNumber = form.watch('gradeNumber');
   const filteredClasses = classes.filter((item) => item.gradeNumber === gradeNumber);
@@ -242,7 +222,10 @@ export function StudentForm({
           gender: parsed.gender,
           dateOfBirth: parsed.dateOfBirth,
           placeOfBirth: parsed.placeOfBirth,
+          birthAddress: parsed.birthAddress,
           nationality: parsed.nationality,
+          phoneNumber: parsed.phoneNumber.trim(),
+          telegram: parsed.telegram.trim(),
           enrollmentDate: parsed.enrollmentDate,
           status: parsed.status,
           notes: parsed.notes,
@@ -256,7 +239,10 @@ export function StudentForm({
           gender: parsed.gender,
           dateOfBirth: parsed.dateOfBirth,
           placeOfBirth: parsed.placeOfBirth,
+          birthAddress: parsed.birthAddress,
           nationality: parsed.nationality,
+          phoneNumber: parsed.phoneNumber.trim(),
+          telegram: parsed.telegram.trim(),
           address: { ...address, datasetVersion: dataset?.version ?? address.datasetVersion },
           photoFileId: null,
           enrollmentDate: parsed.enrollmentDate,
@@ -365,24 +351,26 @@ export function StudentForm({
       'nationality',
     ],
     ['enrollmentDate', 'gradeNumber', 'classId', 'status', 'notes'],
-    ['address'],
+    ['address', 'phoneNumber', 'telegram'],
     ['guardianName', 'guardianPhone', 'guardianRelationship', 'guardianPrimary'],
   ];
   const currentValues = form.watch();
   const parsedForErrors = formSchema.safeParse(currentValues);
   const stepErrors: string[][] = STEPS.map(() => []);
-  if (validationShown && !parsedForErrors.success)
+  if (!parsedForErrors.success)
     for (const issue of parsedForErrors.error.issues) {
       const field = String(issue.path[0]);
       const index = stepFields.findIndex((fields) =>
         fields.includes(field as keyof StudentFormValues),
       );
-      if (index >= 0) {
+      if (index >= 0 && (saveAttempted || index <= maxReached)) {
         let fieldName = field;
         if (field === 'address') fieldName = t('common.address');
         else if (field === 'guardianName') fieldName = t('guardians.khmerName');
         else if (field === 'guardianPhone') fieldName = t('common.phone');
         else if (field === 'guardianRelationship') fieldName = t('students.relationship');
+        else if (field === 'phoneNumber') fieldName = t('students.phone', 'Phone');
+        else if (field === 'telegram') fieldName = 'Telegram';
         else fieldName = t(`students.${field}`, { defaultValue: field });
 
         stepErrors[index]!.push(
@@ -391,7 +379,6 @@ export function StudentForm({
       }
     }
   const canNext = async (): Promise<boolean> => {
-    setValidationShown(true);
     return form.trigger(stepFields[step]);
   };
 
@@ -406,7 +393,7 @@ export function StudentForm({
   }
 
   async function handleSave() {
-    setValidationShown(true);
+    setSaveAttempted(true);
     const valid = await form.trigger();
     if (!valid) {
       const validation = formSchema.safeParse(form.getValues());
@@ -447,6 +434,7 @@ export function StudentForm({
           activeIndex={step}
           stepErrors={stepErrors}
           maxIndex={maxReached}
+          showSummary={saveAttempted}
           onStepChange={handleStepChange}
           footer={
             <div className="flex flex-col-reverse items-stretch gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -579,18 +567,44 @@ export function StudentForm({
                     }
                   />
                 </Field>
-                <Field label={t('students.placeOfBirth')}>
-                  <Combobox
-                    options={placeOfBirthOptions}
-                    value={form.watch('placeOfBirth') || ''}
-                    onChange={(val) => form.setValue('placeOfBirth', val, { shouldValidate: true })}
-                    placeholder={t('students.placeOfBirth')}
-                    searchPlaceholder={t('common.search')}
-                  />
-                </Field>
                 <Field label={t('students.nationality')}>
                   <Input {...form.register('nationality')} />
                 </Field>
+                <div className="sm:col-span-2 space-y-2 rounded-lg border border-border/60 bg-muted/20 p-3">
+                  <span className="text-xs font-semibold text-foreground">
+                    {t('students.placeOfBirth', 'Place of Birth')}
+                  </span>
+                  <Controller
+                    control={form.control}
+                    name="birthAddress"
+                    render={({ field }) => (
+                      <AddressFields
+                        value={(field.value as CambodiaAddress) ?? emptyAddress(dataset?.version ?? '')}
+                        onChange={(addr) => {
+                          field.onChange(addr);
+                          const formatted = formatAddress(addr, language);
+                          if (formatted && formatted !== '—') {
+                            form.setValue('placeOfBirth', formatted, { shouldValidate: true });
+                          }
+                        }}
+                      />
+                    )}
+                  />
+                  <div className="pt-1">
+                    <Field
+                      label={t(
+                        'students.placeOfBirthCustom',
+                        'ទីកន្លែងកំណើតលម្អិត / សង្ខេប (Place of Birth text / detail)',
+                      )}
+                      error={form.formState.errors.placeOfBirth?.message}
+                    >
+                      <Input
+                        {...form.register('placeOfBirth')}
+                        placeholder="ភូមិ... ឃុំ... ស្រុក... ខេត្ត..."
+                      />
+                    </Field>
+                  </div>
+                </div>
               </FormGrid>
             </StepBody>
           ) : null}
@@ -684,13 +698,41 @@ export function StudentForm({
 
           {step === 2 ? (
             <StepBody title={t('students.address')} description={t('students.addressHint')}>
-              <Controller
-                control={form.control}
-                name="address"
-                render={({ field }) => (
-                  <AddressFields value={field.value as CambodiaAddress} onChange={field.onChange} />
-                )}
-              />
+              <FormGrid>
+                <Field
+                  label={t('students.phone', 'លេខទូរស័ព្ទសិស្ស (Student Phone)')}
+                  error={form.formState.errors.phoneNumber?.message}
+                  hint="Optional"
+                >
+                  <Input
+                    {...form.register('phoneNumber')}
+                    placeholder="012 345 678"
+                    inputMode="tel"
+                  />
+                </Field>
+                <Field
+                  label={t('students.telegram', 'តេឡេក្រាម (Telegram)')}
+                  error={form.formState.errors.telegram?.message}
+                  hint="Optional"
+                >
+                  <Input
+                    {...form.register('telegram')}
+                    placeholder="@username or phone"
+                  />
+                </Field>
+              </FormGrid>
+              <div className="space-y-2 pt-2">
+                <span className="text-xs font-semibold text-foreground">
+                  {t('students.currentAddress', 'អាសយដ្ឋានបច្ចុប្បន្ន (Current Address)')}
+                </span>
+                <Controller
+                  control={form.control}
+                  name="address"
+                  render={({ field }) => (
+                    <AddressFields value={field.value as CambodiaAddress} onChange={field.onChange} />
+                  )}
+                />
+              </div>
               <Field label={t('common.notes')}>
                 <Textarea {...form.register('notes')} rows={3} />
               </Field>

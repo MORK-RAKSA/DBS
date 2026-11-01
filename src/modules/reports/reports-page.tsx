@@ -1,5 +1,4 @@
-import { gradeLabel } from '@/lib/school-labels';
-import { classLabel } from '@/lib/school-labels';
+import { gradeLabel, classLabel } from '@/lib/school-labels';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileDown, FileSpreadsheet, Printer, ShieldAlert, UploadCloud } from 'lucide-react';
@@ -40,13 +39,13 @@ import {
   exportCsv,
   exportXlsx,
   printReport,
-  sanitizeFileName,
   exportFullSchool,
   saveExportToDrive,
   prepareOfficialSickRosters,
   prepareOfficialStudentRosters,
   exportOfficialRosterXlsx,
   exportOfficialRosterCsv,
+  buildExportFileName,
 } from '@/services/exports/export';
 import {
   GRADES,
@@ -144,7 +143,23 @@ export function ReportsPage() {
   function download(kind: 'xlsx' | 'csv') {
     if (!result) return;
     try {
-      const fileName = `${sanitizeFileName(t(`reports.${result.id}`))}-${selectedYear?.label ?? ''}`;
+      const selectedClassObj = classId !== 'all' ? classes.find((c) => c.id === classId) : null;
+      const classLbl = selectedClassObj ? classLabel(selectedClassObj, language) : null;
+      const activeGradeNum = grade === 'all' ? null : Number(grade);
+
+      const fileName = buildExportFileName({
+        reportType:
+          result.id === 'sickSummary'
+            ? 'sick'
+            : result.id === 'studentRoster' || result.id === 'studentsByClass'
+              ? 'roster'
+              : 'report',
+        academicYearLabel: selectedYear?.label,
+        schoolLevel: schoolLevel === 'ALL' ? null : schoolLevel,
+        gradeNumber: activeGradeNum,
+        classLabel: classLbl,
+        language,
+      });
 
       if (result.id === 'sickSummary') {
         const db = getDb();

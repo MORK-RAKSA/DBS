@@ -1128,6 +1128,44 @@ export function exportOfficialRosterCsv(
   );
 }
 
+export function buildExportFileName(options: {
+  reportType: 'roster' | 'sick' | 'students' | 'report';
+  academicYearLabel?: string;
+  schoolLevel?: string | null;
+  gradeNumber?: number | null;
+  classLabel?: string | null;
+  date?: string;
+  language?: 'km' | 'en';
+}): string {
+  const dateStr = options.date ?? cambodiaToday();
+  const isKm = options.language === 'km';
+
+  let prefix = '';
+  if (options.reportType === 'roster') {
+    prefix = isKm ? 'បញ្ជីរាយនាមសិស្ស' : 'student-roster';
+  } else if (options.reportType === 'sick') {
+    prefix = isKm ? 'បញ្ជីសិស្សឈឺ' : 'sick-report';
+  } else if (options.reportType === 'students') {
+    prefix = isKm ? 'ទិន្នន័យសិស្ស' : 'students-database';
+  } else {
+    prefix = isKm ? 'របាយការណ៍' : 'report';
+  }
+
+  let scope = '';
+  if (options.classLabel) {
+    scope = options.classLabel.replace(/\s+/g, '');
+  } else if (options.gradeNumber != null) {
+    const gLabel = gradeLabel(options.gradeNumber, options.language).replace(/\s+/g, '');
+    scope = `${gLabel}-${isKm ? 'គ្រប់ថ្នាក់' : 'all-classes'}`;
+  } else if (options.schoolLevel && options.schoolLevel !== 'ALL') {
+    scope = `${options.schoolLevel}-${isKm ? 'គ្រប់កម្រិត' : 'all-grades'}`;
+  } else {
+    scope = isKm ? 'គ្រប់ថ្នាក់-គ្រប់កម្រិត' : 'all-classes-all-grades';
+  }
+
+  return `${prefix}-${scope}-${dateStr}`;
+}
+
 /**
  * Prepares official Don Bosco rosters for students enrolled in classes.
  */
@@ -1194,13 +1232,13 @@ export function prepareOfficialStudentRosters(
 
     const sheetName =
       cls.gradeNumber === -3
-        ? `KG1${cls.label}`
+        ? `KD1${cls.label}`
         : cls.gradeNumber === -2
-          ? `KG2${cls.label}`
+          ? `KD2${cls.label}`
           : cls.gradeNumber === -1
-            ? `KG3${cls.label}`
+            ? `KD3${cls.label}`
             : cls.gradeNumber === 0
-              ? `KG${cls.label}`
+              ? `KD${cls.label}`
               : `${cls.gradeNumber}${cls.label}`;
     const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', cls.gradeNumber);
     const classBanner = formatDonBoscoClassBanner({
@@ -1347,13 +1385,13 @@ export function prepareOfficialSickRosters(
 
     const sheetName = cls
       ? (cls.gradeNumber === -3
-          ? `KG1${cls.label}`
+          ? `KD1${cls.label}`
           : cls.gradeNumber === -2
-            ? `KG2${cls.label}`
+            ? `KD2${cls.label}`
             : cls.gradeNumber === -1
-              ? `KG3${cls.label}`
+              ? `KD3${cls.label}`
               : cls.gradeNumber === 0
-                ? `KG${cls.label}`
+                ? `KD${cls.label}`
                 : `${cls.gradeNumber}${cls.label}`)
       : 'Sick';
     const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', gradeNum);

@@ -226,8 +226,18 @@ export function StudentDetailPage() {
                 label={t('students.dateOfBirth')}
                 value={formatDate(student.dateOfBirth, language)}
               />
-              <Info label={t('students.placeOfBirth')} value={student.placeOfBirth || '—'} />
+              <Info
+                label={t('students.placeOfBirth')}
+                value={
+                  student.birthAddress &&
+                  (student.birthAddress.provinceCode || student.birthAddress.districtCode)
+                    ? formatAddress(student.birthAddress, language)
+                    : student.placeOfBirth || '—'
+                }
+              />
               <Info label={t('students.nationality')} value={student.nationality || '—'} />
+              <Info label={t('students.phone', 'Phone')} value={student.phoneNumber || '—'} />
+              <Info label="Telegram" value={student.telegram || '—'} />
               <Info
                 label={t('students.enrollmentDate')}
                 value={formatDate(student.enrollmentDate, language)}

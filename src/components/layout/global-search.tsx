@@ -47,6 +47,21 @@ export function GlobalSearch({
     const enrollments = db.list('studentEnrollments');
     const classes = db.list('classes');
     const classMap = new Map(classes.map((c) => [c.id, c]));
+    const allStudents = db.list('students');
+    const allStudentsMap = new Map(allStudents.map((s) => [s.id, s]));
+    const guardians = db.list('guardians').filter((g) => !g.deleted);
+    const links = db.list('studentGuardians').filter((l) => !l.deleted);
+    const guardianMap = new Map(guardians.map((g) => [g.id, g]));
+
+    // Map studentId -> list of guardians
+    const studentGuardiansMap = new Map<string, typeof guardians>();
+    for (const link of links) {
+      const g = guardianMap.get(link.guardianId);
+      if (!g) continue;
+      const list = studentGuardiansMap.get(link.studentId) ?? [];
+      list.push(g);
+      studentGuardiansMap.set(link.studentId, list);
+    }
 
     // Pre-resolve active enrollment by student
     const studentEnrollmentMap = new Map<string, (typeof enrollments)[number]>();
@@ -73,7 +88,7 @@ export function GlobalSearch({
       }
     }
 
-    for (const student of db.list('students')) {
+    for (const student of allStudents) {
       if (student.deleted) continue;
       const enrollment = studentEnrollmentMap.get(student.id);
       const gradeText = enrollment ? gradeLabel(enrollment.gradeNumber, language) : '';
@@ -81,17 +96,38 @@ export function GlobalSearch({
       const classText = cls ? classLabel(cls, language) : '';
       const classBadge = cls ? `${gradeText} · ${classText}` : gradeText;
 
+      const studentGuardians = studentGuardiansMap.get(student.id) ?? [];
+      const matchedGuardian = studentGuardians.find(
+        (g) =>
+          matches(g.khmerName) ||
+          matches(g.englishName) ||
+          matches(g.phone) ||
+          matches(g.alternatePhone),
+      );
+      const studentPhoneMatch = student.phoneNumber && matches(student.phoneNumber);
+      const studentTelegramMatch = student.telegram && matches(student.telegram);
+
       if (
         matches(student.khmerName) ||
         matches(student.englishName) ||
         matches(student.studentCode) ||
+        studentPhoneMatch ||
+        studentTelegramMatch ||
         (gradeText && matches(gradeText)) ||
         (classText && matches(classText)) ||
-        (cls && matches(cls.label))
+        (cls && matches(cls.label)) ||
+        matchedGuardian
       ) {
         const hintParts = [student.studentCode];
         if (student.englishName) hintParts.push(student.englishName);
         if (classBadge) hintParts.push(classBadge);
+        if (matchedGuardian) {
+          const gName = matchedGuardian.khmerName || matchedGuardian.englishName;
+          const gPhone = matchedGuardian.phone || matchedGuardian.alternatePhone;
+          hintParts.push(`${t('guardians.title')}: ${gName}${gPhone ? ` (${gPhone})` : ''}`);
+        } else if (student.phoneNumber) {
+          hintParts.push(student.phoneNumber);
+        }
 
         found.push({
           id: student.id,
@@ -99,6 +135,35 @@ export function GlobalSearch({
           hint: hintParts.join(' · '),
           badge: classBadge,
           to: `/students/${student.id}`,
+          icon: Users,
+        });
+      }
+    }
+    for (const guardian of guardians) {
+      if (
+        matches(guardian.khmerName) ||
+        matches(guardian.englishName) ||
+        matches(guardian.phone) ||
+        matches(guardian.alternatePhone)
+      ) {
+        const linkedStudentIds = links
+          .filter((l) => l.guardianId === guardian.id)
+          .map((l) => l.studentId);
+        const linkedNames = linkedStudentIds
+          .map((sId) => allStudentsMap.get(sId)?.khmerName)
+          .filter(Boolean)
+          .join(', ');
+
+        const hintParts = [guardian.phone];
+        if (guardian.alternatePhone) hintParts.push(guardian.alternatePhone);
+        if (linkedNames) hintParts.push(`${t('students.title')}: ${linkedNames}`);
+
+        found.push({
+          id: guardian.id,
+          label: guardian.khmerName || guardian.englishName || guardian.phone,
+          hint: hintParts.filter(Boolean).join(' · '),
+          badge: t('guardians.title'),
+          to: linkedStudentIds[0] ? `/students/${linkedStudentIds[0]}` : `/settings`,
           icon: Users,
         });
       }

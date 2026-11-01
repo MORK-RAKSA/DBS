@@ -28,13 +28,14 @@ import {
   prepareOfficialStudentRosters,
   exportOfficialRosterXlsx,
   exportOfficialRosterCsv,
+  buildExportFileName,
 } from '@/services/exports/export';
 import { GRADES, SCHOOL_LEVELS, schoolLevelForGrade, schoolLevelLabelKey } from '@/lib/constants';
 import { errorMessage } from '@/lib/utils';
 import type { EntityOf } from '@/types/domain';
 
 export function StudentsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const year = useSelectedAcademicYear();
   const rows = useStudentRows(year?.id);
@@ -61,6 +62,16 @@ export function StudentsPage() {
       const db = getDb();
       const activeGrade = gradeFilter === 'ALL' ? null : Number(gradeFilter);
       const activeClass = classFilter === 'ALL' ? null : classFilter;
+      const selectedClassObj = activeClass ? classes.find((c) => c.id === activeClass) : null;
+      const classLbl = selectedClassObj ? classLabel(selectedClassObj, i18n.language) : null;
+
+      const fileName = buildExportFileName({
+        reportType: 'roster',
+        academicYearLabel: year?.label,
+        gradeNumber: activeGrade,
+        classLabel: classLbl,
+        language: i18n.language === 'km' ? 'km' : 'en',
+      });
 
       if (target === 'official-xlsx') {
         const rosters = prepareOfficialStudentRosters(db, {
@@ -68,7 +79,6 @@ export function StudentsPage() {
           gradeNumber: activeGrade,
           classId: activeClass,
         });
-        const fileName = `បញ្ជីរាយនាមសិស្ស-${year?.label ?? '2026-2027'}`;
         exportOfficialRosterXlsx(rosters, fileName);
         toast.success(t('reports.exported'));
       } else if (target === 'official-csv') {
@@ -77,7 +87,6 @@ export function StudentsPage() {
           gradeNumber: activeGrade,
           classId: activeClass,
         });
-        const fileName = `បញ្ជីរាយនាមសិស្ស-${year?.label ?? '2026-2027'}`;
         exportOfficialRosterCsv(rosters, fileName);
         toast.success(t('reports.exported'));
       } else if (target === 'full-xlsx') {
@@ -89,7 +98,6 @@ export function StudentsPage() {
           gradeNumber: activeGrade,
           classId: activeClass,
         });
-        const fileName = `បញ្ជីរាយនាមសិស្ស-${year?.label ?? '2026-2027'}`;
         const res = exportOfficialRosterXlsx(rosters, fileName, { autoDownload: false });
         await saveExportToDrive(
           'attachments',

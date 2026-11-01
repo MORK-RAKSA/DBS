@@ -12,7 +12,7 @@ export type SchoolLevel = 'KINDERGARTEN' | 'PRIMARY' | 'SECONDARY' | 'HIGH';
 export const SCHOOL_LEVELS: SchoolLevel[] = ['KINDERGARTEN', 'PRIMARY', 'SECONDARY', 'HIGH'];
 
 export const SCHOOL_LEVEL_GRADES: Record<SchoolLevel, number[]> = {
-  KINDERGARTEN: [-3, -2, -1, 0],
+  KINDERGARTEN: [-3, -2, -1],
   PRIMARY: [1, 2, 3, 4, 5, 6],
   SECONDARY: [7, 8, 9],
   HIGH: [10, 11, 12],

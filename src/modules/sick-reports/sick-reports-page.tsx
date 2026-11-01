@@ -25,8 +25,8 @@ import {
   exportOfficialRosterXlsx,
   exportOfficialRosterCsv,
   saveExportToDrive,
+  buildExportFileName,
 } from '@/services/exports/export';
-import { cambodiaToday } from '@/lib/date';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { DataTable } from '@/components/data/data-table';
@@ -146,7 +146,16 @@ export function SickReportsPage() {
         classId: filterClassId === 'ALL' ? null : filterClassId,
         language,
       });
-      const fileName = `បញ្ជីសិស្សឈឺ-${cambodiaToday()}`;
+      const selectedClassObj = filterClassId !== 'ALL' ? classes.find((c) => c.id === filterClassId) : null;
+      const classLbl = selectedClassObj ? classLabel(selectedClassObj, language) : null;
+      const fileName = buildExportFileName({
+        reportType: 'sick',
+        academicYearLabel: year?.label,
+        schoolLevel: filterLevel === 'ALL' ? null : filterLevel,
+        gradeNumber: filterGrade === 'ALL' ? null : Number(filterGrade),
+        classLabel: classLbl,
+        language,
+      });
       if (format === 'csv') {
         exportOfficialRosterCsv(rosters, fileName);
         toast.success(t('reports.exported'));
