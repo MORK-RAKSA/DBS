@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, UploadCloud } from 'lucide-react';
+import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, Upload, UploadCloud } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { ArchiveDialog } from '@/components/data/archive-dialog';
 import { PageHeader } from '@/components/layout/page-header';
@@ -32,6 +32,7 @@ import {
 } from '@/services/exports/export';
 import { GRADES, SCHOOL_LEVELS, schoolLevelForGrade, schoolLevelLabelKey } from '@/lib/constants';
 import { errorMessage } from '@/lib/utils';
+import { StudentImportDialog } from './student-import-dialog';
 import type { EntityOf } from '@/types/domain';
 
 export function StudentsPage() {
@@ -49,6 +50,7 @@ export function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [archiveTarget, setArchiveTarget] = useState<EntityOf<'students'> | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const { assignedClassIds } = useTeacherScope();
 
   const availableClasses = useMemo(() => {
@@ -283,6 +285,12 @@ export function StudentsPage() {
               </DropdownMenuContent>
             </DropdownMenu>
             {can('STUDENT_CREATE') ? (
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload className="size-4" />
+                Import
+              </Button>
+            ) : null}
+            {can('STUDENT_CREATE') ? (
               <Button onClick={() => navigate('/students/new')}>
                 <Plus className="size-4" />
                 {t('students.add')}
@@ -291,6 +299,8 @@ export function StudentsPage() {
           </div>
         }
       />
+
+      <StudentImportDialog open={importOpen} onOpenChange={setImportOpen} />
 
       <DataTable
         data={filtered}
