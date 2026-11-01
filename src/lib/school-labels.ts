@@ -1,4 +1,5 @@
 import i18n from '@/i18n';
+
 export function gradeLabel(
   value: number | string | null | undefined,
   language = i18n.language,
@@ -16,6 +17,7 @@ export function gradeLabel(
     : String(grade);
   return km ? `ថ្នាក់ទី${digits}` : `Grade ${digits}`;
 }
+
 export function classLabel(
   value: { gradeNumber: number; label: string },
   language = i18n.language,

@@ -109,6 +109,13 @@ export function getDbOrNull(): SchoolDatabase | null {
   return db;
 }
 
+export function setRuntimeDbForTesting(testDb: SchoolDatabase | null): void {
+  db = testDb;
+  if (typeof window !== 'undefined') {
+    (window as unknown as GlobalRuntimeContext).__sms_db = testDb ?? undefined;
+  }
+}
+
 export function getSyncEngine(): SyncEngine | null {
   return engine;
 }
