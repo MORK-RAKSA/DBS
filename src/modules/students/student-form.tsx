@@ -24,8 +24,9 @@ import {
 import { FormGrid } from '@/components/forms/field';
 import { Field } from '@/components/forms/field';
 import { AddressFields } from '@/components/forms/address-fields';
+import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { useAddressDataset } from '@/hooks/use-address-data';
-import { emptyAddress } from '@/data/cambodia';
+import { emptyAddress, getProvinces } from '@/data/cambodia';
 import { useClassesForYear, useSelectedAcademicYear, useSchool } from '@/hooks/use-data';
 import { getDb, getDbOrNull } from '@/services/runtime';
 import { errorMessage } from '@/lib/utils';
@@ -59,10 +60,14 @@ const formSchema = z
     nationality: z.string().max(60).default('Khmer'),
     enrollmentDate: isoDate,
     status: studentStatus,
-    gradeNumber: z.number().int().min(0).max(12),
+    gradeNumber: z.number().int().min(-3).max(12),
     classId: z.string().default(''),
     notes: z.string().max(2000).default(''),
     address: cambodiaAddress,
+    guardianName: z.string().trim().min(1, 'Guardian name is required').max(120),
+    guardianPhone: z.string().trim().min(3, 'Phone number is required').max(40),
+    guardianRelationship: z.string().default('MOTHER'),
+    guardianPrimary: z.boolean().default(true),
   })
   .superRefine((data, ctx) => {
     const combinedKhmer =
@@ -130,8 +135,6 @@ export function StudentForm({
     return { id: '', linkId: '', name: '', phone: '', relationship: 'MOTHER', primary: true };
   }, [student, db]);
 
-  // Inline guardian: created or updated together with the student on the final step.
-  const [guardian, setGuardian] = useState(initialGuardian);
   const existingEnrollment = useMemo(() => {
     if (!student || !year || !db) return null;
     return (
@@ -170,13 +173,42 @@ export function StudentForm({
       classId: existingEnrollment?.classId ?? '',
       notes: student?.notes ?? '',
       address: student?.address ?? emptyAddress(dataset?.version ?? ''),
+      guardianName: initialGuardian.name,
+      guardianPhone: initialGuardian.phone,
+      guardianRelationship: initialGuardian.relationship,
+      guardianPrimary: initialGuardian.primary,
     };
-  }, [student, existingEnrollment, dataset?.version]);
+  }, [student, existingEnrollment, dataset?.version, initialGuardian]);
 
   const form = useForm<StudentFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: defaults,
   });
+
+  const placeOfBirthValue = form.watch('placeOfBirth');
+  const placeOfBirthOptions: ComboboxOption[] = useMemo(() => {
+    if (!dataset) return [];
+    const provinces = getProvinces(dataset);
+    const opts: ComboboxOption[] = provinces.map((p) => ({
+      value: language === 'km' ? p.km : p.en,
+      label: language === 'km' ? `${p.km} (${p.en})` : `${p.en} (${p.km})`,
+      hint: language === 'km' ? p.en : p.km,
+    }));
+    if (placeOfBirthValue) {
+      const match = provinces.find((p) => p.km === placeOfBirthValue || p.en === placeOfBirthValue);
+      if (match) {
+        if (!opts.some((o) => o.value === placeOfBirthValue)) {
+          opts.unshift({
+            value: placeOfBirthValue,
+            label: language === 'km' ? `${match.km} (${match.en})` : `${match.en} (${match.km})`,
+          });
+        }
+      } else if (!opts.some((o) => o.value === placeOfBirthValue)) {
+        opts.unshift({ value: placeOfBirthValue, label: placeOfBirthValue });
+      }
+    }
+    return opts;
+  }, [dataset, language, placeOfBirthValue]);
 
   const gradeNumber = form.watch('gradeNumber');
   const filteredClasses = classes.filter((item) => item.gradeNumber === gradeNumber);
@@ -265,43 +297,41 @@ export function StudentForm({
         });
       }
 
-      // Inline guardian: created or updated with the student
-      if (guardian.name.trim() && guardian.phone.trim()) {
-        if (initialGuardian.id && initialGuardian.linkId) {
-          await targetDb.repos.guardians.update(initialGuardian.id, {
-            khmerName: guardian.name.trim(),
-            phone: guardian.phone.trim(),
-          });
-          await targetDb.repos.studentGuardians.update(initialGuardian.linkId, {
-            relationship: guardian.relationship as 'MOTHER',
-            isPrimary: guardian.primary,
-          });
-        } else {
-          const createdGuardian = await targetDb.repos.guardians.create({
-            khmerName: guardian.name.trim(),
-            englishName: '',
-            gender: null,
-            phone: guardian.phone.trim(),
-            alternatePhone: '',
-            occupation: '',
-            hasSeparateAddress: false,
-            address: { ...address, datasetVersion: dataset?.version ?? address.datasetVersion },
-            notes: '',
-            photoFileId: null,
-          });
-          const hasPrimary = targetDb
-            .list('studentGuardians')
-            .some((link) => link.studentId === savedStudent.id && link.isPrimary && !link.deleted);
-          await targetDb.repos.studentGuardians.create({
-            studentId: savedStudent.id,
-            guardianId: createdGuardian.id,
-            relationship: guardian.relationship as 'MOTHER',
-            isPrimary: guardian.primary && !hasPrimary,
-            isEmergency: true,
-            priority: hasPrimary ? 2 : 1,
-            notes: '',
-          });
-        }
+      // Guardian: created or updated and guaranteed linked with the student
+      if (initialGuardian.id && initialGuardian.linkId) {
+        await targetDb.repos.guardians.update(initialGuardian.id, {
+          khmerName: parsed.guardianName.trim(),
+          phone: parsed.guardianPhone.trim(),
+        });
+        await targetDb.repos.studentGuardians.update(initialGuardian.linkId, {
+          relationship: parsed.guardianRelationship as 'MOTHER',
+          isPrimary: parsed.guardianPrimary,
+        });
+      } else {
+        const createdGuardian = await targetDb.repos.guardians.create({
+          khmerName: parsed.guardianName.trim(),
+          englishName: '',
+          gender: null,
+          phone: parsed.guardianPhone.trim(),
+          alternatePhone: '',
+          occupation: '',
+          hasSeparateAddress: false,
+          address: { ...address, datasetVersion: dataset?.version ?? address.datasetVersion },
+          notes: '',
+          photoFileId: null,
+        });
+        const hasPrimary = targetDb
+          .list('studentGuardians')
+          .some((link) => link.studentId === savedStudent.id && link.isPrimary && !link.deleted);
+        await targetDb.repos.studentGuardians.create({
+          studentId: savedStudent.id,
+          guardianId: createdGuardian.id,
+          relationship: parsed.guardianRelationship as 'MOTHER',
+          isPrimary: parsed.guardianPrimary || !hasPrimary,
+          isEmergency: true,
+          priority: 1,
+          notes: '',
+        });
       }
 
       toast.success(t('common.savedLocally'));
@@ -336,7 +366,7 @@ export function StudentForm({
     ],
     ['enrollmentDate', 'gradeNumber', 'classId', 'status', 'notes'],
     ['address'],
-    [],
+    ['guardianName', 'guardianPhone', 'guardianRelationship', 'guardianPrimary'],
   ];
   const currentValues = form.watch();
   const parsedForErrors = formSchema.safeParse(currentValues);
@@ -347,17 +377,19 @@ export function StudentForm({
       const index = stepFields.findIndex((fields) =>
         fields.includes(field as keyof StudentFormValues),
       );
-      if (index >= 0)
+      if (index >= 0) {
+        let fieldName = field;
+        if (field === 'address') fieldName = t('common.address');
+        else if (field === 'guardianName') fieldName = t('guardians.khmerName');
+        else if (field === 'guardianPhone') fieldName = t('common.phone');
+        else if (field === 'guardianRelationship') fieldName = t('students.relationship');
+        else fieldName = t(`students.${field}`, { defaultValue: field });
+
         stepErrors[index]!.push(
-          `${t(field === 'address' ? 'common.address' : `students.${field}`, { defaultValue: field })}: ${translateValidationMessage(issue.message, language)}`,
+          `${fieldName}: ${translateValidationMessage(issue.message, language)}`,
         );
+      }
     }
-  if (
-    validationShown &&
-    (guardian.name.trim() || guardian.phone.trim()) &&
-    (!guardian.name.trim() || guardian.phone.trim().length < 3)
-  )
-    stepErrors[3]!.push(t('validation.guardianContact'));
   const canNext = async (): Promise<boolean> => {
     setValidationShown(true);
     return form.trigger(stepFields[step]);
@@ -376,15 +408,12 @@ export function StudentForm({
   async function handleSave() {
     setValidationShown(true);
     const valid = await form.trigger();
-    const validation = formSchema.safeParse(form.getValues());
-    const guardianInvalid =
-      Boolean(guardian.name.trim() || guardian.phone.trim()) &&
-      (!guardian.name.trim() || guardian.phone.trim().length < 3);
-    if (!valid || guardianInvalid) {
+    if (!valid) {
+      const validation = formSchema.safeParse(form.getValues());
       const firstField = validation.success ? null : String(validation.error.issues[0]?.path[0]);
       const invalidStep = firstField
         ? stepFields.findIndex((fields) => fields.includes(firstField as keyof StudentFormValues))
-        : 3;
+        : 0;
       setStep(Math.max(0, invalidStep));
       toast.error(t('validation.pleaseCheckFields') || 'Please check highlighted fields.');
       return;
@@ -551,7 +580,13 @@ export function StudentForm({
                   />
                 </Field>
                 <Field label={t('students.placeOfBirth')}>
-                  <Input {...form.register('placeOfBirth')} />
+                  <Combobox
+                    options={placeOfBirthOptions}
+                    value={form.watch('placeOfBirth') || ''}
+                    onChange={(val) => form.setValue('placeOfBirth', val, { shouldValidate: true })}
+                    placeholder={t('students.placeOfBirth')}
+                    searchPlaceholder={t('common.search')}
+                  />
                 </Field>
                 <Field label={t('students.nationality')}>
                   <Input {...form.register('nationality')} />
@@ -665,49 +700,60 @@ export function StudentForm({
           {step === 3 ? (
             <StepBody title={t('guardians.title')} description={t('students.guardianStepHint')}>
               <FormGrid>
-                <Field label={t('guardians.khmerName')} required>
+                <Field
+                  label={t('guardians.khmerName')}
+                  required
+                  error={form.formState.errors.guardianName?.message}
+                >
                   <Input
-                    value={guardian.name}
-                    onChange={(event) => setGuardian({ ...guardian, name: event.target.value })}
+                    {...form.register('guardianName')}
                     placeholder={t('guardians.namePlaceholder')}
                   />
                 </Field>
-                <Field label={t('common.phone')} required>
+                <Field
+                  label={t('common.phone')}
+                  required
+                  error={form.formState.errors.guardianPhone?.message}
+                >
                   <Input
-                    value={guardian.phone}
-                    onChange={(event) => setGuardian({ ...guardian, phone: event.target.value })}
+                    {...form.register('guardianPhone')}
                     inputMode="tel"
                   />
                 </Field>
                 <Field label={t('students.relationship')} htmlFor="guardian-relationship">
-                  <div>
-                    <Select
-                      value={guardian.relationship}
-                      onValueChange={(value) => setGuardian({ ...guardian, relationship: value })}
-                    >
-                      <SelectTrigger id="guardian-relationship">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {RELATIONSHIP_OPTIONS.map((value) => (
-                          <SelectItem key={value} value={value}>
-                            {t(`relationships.${value}`)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <Controller
+                    control={form.control}
+                    name="guardianRelationship"
+                    render={({ field }) => (
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <SelectTrigger id="guardian-relationship">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {RELATIONSHIP_OPTIONS.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {t(`relationships.${value}`)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
                 </Field>
                 <div className="flex items-end">
-                  <label className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={guardian.primary}
-                      onCheckedChange={(checked) =>
-                        setGuardian({ ...guardian, primary: checked === true })
-                      }
-                    />
-                    {t('guardians.primaryGuardian')}
-                  </label>
+                  <Controller
+                    control={form.control}
+                    name="guardianPrimary"
+                    render={({ field }) => (
+                      <label className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={field.value}
+                          onCheckedChange={(checked) => field.onChange(checked === true)}
+                        />
+                        {t('guardians.primaryGuardian')}
+                      </label>
+                    )}
+                  />
                 </div>
               </FormGrid>
               <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">

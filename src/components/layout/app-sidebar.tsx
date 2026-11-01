@@ -395,7 +395,7 @@ export function AppSidebar({
           <img
             src="/school-crest.png"
             alt="School crest"
-            className="size-full object-contain p-1.5"
+            className="size-full object-contain p-1.2"
           />
         </div>
 
@@ -404,7 +404,7 @@ export function AppSidebar({
             {schoolName}
           </p>
 
-          <p className="mt-1 truncate text-[11px] text-[#858287]">{t('app.tagline')}</p>
+          <p className="mt-1 text-[11px] text-[#858287]">{t('app.tagline')}</p>
         </div>
 
         <button

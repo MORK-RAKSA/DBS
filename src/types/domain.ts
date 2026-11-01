@@ -135,7 +135,7 @@ export type Student = z.infer<typeof student>;
 export const studentEnrollment = recordMeta.extend({
   studentId: uuid,
   academicYearId: uuid,
-  gradeNumber: z.number().int().min(0).max(12),
+  gradeNumber: z.number().int().min(-3).max(12),
   classId: uuid.nullable().default(null),
   status: enrollmentStatus.default('ACTIVE'),
   enrolledAt: isoDate,
@@ -246,7 +246,7 @@ export const schoolClass = recordMeta.extend({
   attendanceSessionId: z.string().nullable().default(null),
   assessmentPeriods: z.array(classAssessmentPeriod).default([]),
   label: z.string().min(1).max(10),
-  gradeNumber: z.number().int().min(0).max(12),
+  gradeNumber: z.number().int().min(-3).max(12),
   academicYearId: uuid,
   room: z.string().max(60).default(''),
   capacity: z.number().int().min(1).max(200).default(45),
@@ -261,7 +261,7 @@ export const subject = recordMeta.extend({
   nameKm: z.string().min(1).max(120),
   nameEn: z.string().min(1).max(120),
   description: z.string().max(1000).default(''),
-  gradeNumbers: z.array(z.number().int().min(0).max(12)).min(1),
+  gradeNumbers: z.array(z.number().int().min(-3).max(12)).min(1),
   active: z.boolean().default(true),
 });
 export type Subject = z.infer<typeof subject>;
@@ -469,7 +469,7 @@ export const calendarEvent = recordMeta.extend({
   startDate: isoDate,
   endDate: isoDate,
   type: calendarEventType,
-  gradeNumbers: z.array(z.number().int().min(0).max(12)).default([]),
+  gradeNumbers: z.array(z.number().int().min(-3).max(12)).default([]),
   classIds: z.array(uuid).default([]),
   attendanceExpected: z.boolean().default(false),
   notes: z.string().max(1000).default(''),

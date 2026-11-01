@@ -5,7 +5,7 @@ import type { ExportColumn, ExportRow } from '@/services/exports/export';
 import { cambodiaToday, enumerateDates, formatDate, monthKey } from '@/lib/date';
 import { PermissionError, AppError } from '@/services/db/errors';
 import type { AttendanceStatus } from '@/types/domain';
-import { SCHOOL_LEVEL_GRADES, type SchoolLevel } from '@/lib/constants';
+import { GRADES, SCHOOL_LEVEL_GRADES, type SchoolLevel } from '@/lib/constants';
 
 export const REPORT_IDS = [
   'studentRoster',
@@ -196,8 +196,20 @@ export function buildReport(
         { key: 'classes', label: t('grades.classes'), width: 12 },
         { key: 'female', label: t('genders.FEMALE'), width: 12 },
       ];
-      const rows: ExportRow[] = Array.from({ length: 13 }, (_, index) => index)
-        .filter((grade) => isGradeMatch(grade))
+      const rows: ExportRow[] = GRADES
+        .filter((grade) => {
+          if (!isGradeMatch(grade)) return false;
+          if (grade === 0) {
+            return (
+              filters.gradeNumber === 0 ||
+              filteredEnrollments.some((item) => item.gradeNumber === 0) ||
+              classes.some(
+                (item) => item.academicYearId === filters.academicYearId && item.gradeNumber === 0,
+              )
+            );
+          }
+          return true;
+        })
         .map((grade) => {
           const list = filteredEnrollments.filter((item) => item.gradeNumber === grade);
           return {

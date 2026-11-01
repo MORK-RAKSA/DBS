@@ -1,8 +1,8 @@
-export const GRADES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+export const GRADES = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 /**
  * Cambodian school levels:
- *  - Kindergarten: grade 0
+ *  - Kindergarten: grades -3 (KG1), -2 (KG2), -1 (KG3) [also 0 for legacy]
  *  - Primary school: grades 1–6
  *  - Secondary school: grades 7–9
  *  - High school: grades 10–12
@@ -12,14 +12,14 @@ export type SchoolLevel = 'KINDERGARTEN' | 'PRIMARY' | 'SECONDARY' | 'HIGH';
 export const SCHOOL_LEVELS: SchoolLevel[] = ['KINDERGARTEN', 'PRIMARY', 'SECONDARY', 'HIGH'];
 
 export const SCHOOL_LEVEL_GRADES: Record<SchoolLevel, number[]> = {
-  KINDERGARTEN: [0],
+  KINDERGARTEN: [-3, -2, -1, 0],
   PRIMARY: [1, 2, 3, 4, 5, 6],
   SECONDARY: [7, 8, 9],
   HIGH: [10, 11, 12],
 };
 
 export function schoolLevelForGrade(gradeNumber: number): SchoolLevel {
-  if (gradeNumber === 0) return 'KINDERGARTEN';
+  if (gradeNumber <= 0) return 'KINDERGARTEN';
   if (gradeNumber <= 6) return 'PRIMARY';
   if (gradeNumber <= 9) return 'SECONDARY';
   return 'HIGH';

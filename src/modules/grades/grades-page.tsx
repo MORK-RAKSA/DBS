@@ -362,7 +362,7 @@ export function GradesPage() {
         <TabsContent value="overview">
           <div className="space-y-6">
             {[
-              { key: 'kindergarten', grades: GRADES.filter((grade) => grade === 0) },
+              { key: 'kindergarten', grades: GRADES.filter((grade) => grade <= 0) },
               { key: 'primary', grades: GRADES.filter((grade) => grade >= 1 && grade <= 6) },
               { key: 'lowerSecondary', grades: GRADES.filter((grade) => grade >= 7 && grade <= 9) },
               { key: 'upperSecondary', grades: GRADES.filter((grade) => grade >= 10) },

@@ -778,19 +778,25 @@ export function formatDonBoscoClassBanner(options: {
   const khmerYear = toKhmerDigits(academicYearLabel).replace('-', ' - ');
 
   let classPart = '';
-  if (gradeNumber === 0) {
+  if (gradeNumber === -3) {
+    classPart = `មត្តេយ្យកម្រិតទាប ១  « ${khmerSection} »`;
+  } else if (gradeNumber === -2) {
+    classPart = `មត្តេយ្យកម្រិតមធ្យម ២  « ${khmerSection} »`;
+  } else if (gradeNumber === -1) {
+    classPart = `មត្តេយ្យកម្រិតខ្ពស់ ៣  « ${khmerSection} »`;
+  } else if (gradeNumber === 0) {
     if (sectionLabel.includes('3') || sectionLabel.toUpperCase().includes('C') || sectionLabel.includes('ខ្ពស់')) {
-      classPart = `មត្តេយ្យកម្រិតខ្ពស់ ៣  ˝ ${khmerSection}  “`;
+      classPart = `មត្តេយ្យកម្រិតខ្ពស់ ៣  « ${khmerSection} »`;
     } else if (sectionLabel.includes('2') || sectionLabel.toUpperCase().includes('B') || sectionLabel.includes('មធ្យម')) {
-      classPart = `មត្តេយ្យកម្រិតមធ្យម ២  ˝ ${khmerSection}  “`;
+      classPart = `មត្តេយ្យកម្រិតមធ្យម ២  « ${khmerSection} »`;
     } else if (sectionLabel.includes('1') || sectionLabel.toUpperCase().includes('A') || sectionLabel.includes('ទាប')) {
-      classPart = `មត្តេយ្យកម្រិតទាប ១  ˝ ${khmerSection}  “`;
+      classPart = `មត្តេយ្យកម្រិតទាប ១  « ${khmerSection} »`;
     } else {
-      classPart = `ថ្នាក់មត្តេយ្យ  ˝ ${khmerSection}  “`;
+      classPart = `ថ្នាក់មត្តេយ្យ  « ${khmerSection} »`;
     }
   } else {
     const khmerGrade = toKhmerDigits(gradeNumber);
-    classPart = `ថ្នាក់ទី ${khmerGrade}  ˝ ${khmerSection}  “`;
+    classPart = `ថ្នាក់ទី ${khmerGrade}  « ${khmerSection} »`;
   }
 
   return `${titlePrefix} ${classPart}   ឆ្នាំសិក្សា ${khmerYear}`;
@@ -1186,7 +1192,16 @@ export function prepareOfficialStudentRosters(
       };
     });
 
-    const sheetName = cls.gradeNumber === 0 ? `KG${cls.label}` : `${cls.gradeNumber}${cls.label}`;
+    const sheetName =
+      cls.gradeNumber === -3
+        ? `KG1${cls.label}`
+        : cls.gradeNumber === -2
+          ? `KG2${cls.label}`
+          : cls.gradeNumber === -1
+            ? `KG3${cls.label}`
+            : cls.gradeNumber === 0
+              ? `KG${cls.label}`
+              : `${cls.gradeNumber}${cls.label}`;
     const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', cls.gradeNumber);
     const classBanner = formatDonBoscoClassBanner({
       gradeNumber: cls.gradeNumber,
@@ -1288,8 +1303,6 @@ export function prepareOfficialSickRosters(
     return a.localeCompare(b);
   });
 
-  const isKm = (filters?.language ?? 'km') === 'km';
-
   for (const clsId of sortedClassIds) {
     const cls = classMap.get(clsId);
     const gradeNum = cls?.gradeNumber ?? (levelGrades ? levelGrades[levelGrades.length - 1] : 12);
@@ -1304,10 +1317,12 @@ export function prepareOfficialSickRosters(
 
       const statusText =
         report.approvalStatus === 'APPROVED'
-          ? (isKm ? 'បានអនុម័ត' : 'Approved')
+          ? 'បានអនុម័ត'
           : report.approvalStatus === 'PENDING'
-            ? (isKm ? 'រង់ចាំ' : 'Pending')
-            : (isKm ? 'បដិសេធ' : 'Rejected');
+            ? 'រង់ចាំ'
+            : report.approvalStatus === 'REJECTED'
+              ? 'បដិសេធ'
+              : 'Approved';
 
       const startFmt = formatDate(report.startDate, 'en');
       const endFmt = formatDate(report.endDate, 'en');
@@ -1331,7 +1346,15 @@ export function prepareOfficialSickRosters(
     });
 
     const sheetName = cls
-      ? (cls.gradeNumber === 0 ? `KG${cls.label}` : `${cls.gradeNumber}${cls.label}`)
+      ? (cls.gradeNumber === -3
+          ? `KG1${cls.label}`
+          : cls.gradeNumber === -2
+            ? `KG2${cls.label}`
+            : cls.gradeNumber === -1
+              ? `KG3${cls.label}`
+              : cls.gradeNumber === 0
+                ? `KG${cls.label}`
+                : `${cls.gradeNumber}${cls.label}`)
       : 'Sick';
     const schoolName = formatDonBoscoSchoolHeader(school?.nameKm ?? '', gradeNum);
     const classBanner = formatDonBoscoClassBanner({

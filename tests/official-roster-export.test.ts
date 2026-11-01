@@ -38,7 +38,7 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
       sectionLabel: 'B',
       academicYearLabel: '2026-2027',
     });
-    expect(banner12B).toBe('   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ខ  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+    expect(banner12B).toBe('   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  « ខ »   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
 
     // Banner for 12A
     const banner12A = formatDonBoscoClassBanner({
@@ -46,15 +46,37 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
       sectionLabel: 'A',
       academicYearLabel: '2026-2027',
     });
-    expect(banner12A).toBe('   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ក  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+    expect(banner12A).toBe('   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  « ក »   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
 
-    // Banner for KG3B
+    // Banner for KG3B (legacy grade 0)
     const bannerKG3B = formatDonBoscoClassBanner({
       gradeNumber: 0,
       sectionLabel: '3B',
       academicYearLabel: '2026-2027',
     });
-    expect(bannerKG3B).toBe('   បញ្ជីរាយនាមសិស្ស មត្តេយ្យកម្រិតខ្ពស់ ៣  ˝ ខ  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+    expect(bannerKG3B).toBe('   បញ្ជីរាយនាមសិស្ស មត្តេយ្យកម្រិតខ្ពស់ ៣  « ខ »   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+
+    // Banners for Kindergarten 1 (-3), 2 (-2), and 3 (-1)
+    const bannerKG1A = formatDonBoscoClassBanner({
+      gradeNumber: -3,
+      sectionLabel: 'A',
+      academicYearLabel: '2026-2027',
+    });
+    expect(bannerKG1A).toBe('   បញ្ជីរាយនាមសិស្ស មត្តេយ្យកម្រិតទាប ១  « ក »   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+
+    const bannerKG2B = formatDonBoscoClassBanner({
+      gradeNumber: -2,
+      sectionLabel: 'B',
+      academicYearLabel: '2026-2027',
+    });
+    expect(bannerKG2B).toBe('   បញ្ជីរាយនាមសិស្ស មត្តេយ្យកម្រិតមធ្យម ២  « ខ »   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
+
+    const bannerKG3A = formatDonBoscoClassBanner({
+      gradeNumber: -1,
+      sectionLabel: 'A',
+      academicYearLabel: '2026-2027',
+    });
+    expect(bannerKG3A).toBe('   បញ្ជីរាយនាមសិស្ស មត្តេយ្យកម្រិតខ្ពស់ ៣  « ក »   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
   });
 
   it('splits names, parses Khmer DOB and formats gender correctly', () => {
