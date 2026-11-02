@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
-  Check,
+  Calendar,
   Pencil,
   Plus,
   Stethoscope,
-  X,
+  Trash2,
   Phone,
   Users,
   AlertTriangle,
@@ -30,7 +30,6 @@ import {
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { DataTable } from '@/components/data/data-table';
-import { StatusBadge } from '@/components/data/status-badge';
 import { Button } from '@/components/ui/button';
 import { Textarea, Label } from '@/components/ui/input';
 import {
@@ -63,7 +62,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { getDb } from '@/services/runtime';
 import { applySickReportAttendance } from '@/services/attendance-integration';
 import { countSchoolDays } from '@/services/db/rules';
-import { formatDate } from '@/lib/date';
+import { formatDate, cambodiaToday } from '@/lib/date';
 import { classLabel, gradeLabel } from '@/lib/school-labels';
 import {
   GRADES,
@@ -87,14 +86,24 @@ export function SickReportsPage() {
   const { can } = usePermissions();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<EntityOf<'sickReports'> | null>(null);
-  const [approving, setApproving] = useState<EntityOf<'sickReports'> | null>(null);
-  const [approvalNote, setApprovalNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<EntityOf<'sickReports'> | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
 
+  // Filter states
   const [filterLevel, setFilterLevel] = useState<SchoolLevel | 'ALL'>('ALL');
   const [filterGrade, setFilterGrade] = useState<string>('ALL');
   const [filterClassId, setFilterClassId] = useState<string>('ALL');
+
+  // Date filtering state - defaults to Currently Sick (Today)
+  const today = cambodiaToday();
+  const [dateMode, setDateMode] = useState<'CURRENT' | 'SINGLE' | 'RANGE' | 'ALL'>('CURRENT');
+  const [singleDate, setSingleDate] = useState<string>(today);
+  const [rangeStart, setRangeStart] = useState<string>(today);
+  const [rangeEnd, setRangeEnd] = useState<string>(today);
+
+  const studentRowMap = useMemo(() => new Map(rows.map((row) => [row.student.id, row])), [rows]);
+  const studentMap = useMemo(() => new Map(rows.map((row) => [row.student.id, row.student])), [rows]);
 
   const availableGrades = useMemo(() => {
     if (filterLevel === 'ALL') return GRADES;
@@ -114,37 +123,82 @@ export function SickReportsPage() {
   }, [classes, filterLevel, filterGrade]);
 
   const filteredReports = useMemo(() => {
-    const studentRowMap = new Map(rows.map((row) => [row.student.id, row]));
-    return reports.filter((report) => {
-      if (report.deleted) return false;
-      const sRow = studentRowMap.get(report.studentId);
-      const grade = sRow?.enrollment?.gradeNumber;
-      const clsId = sRow?.schoolClass?.id;
+    return reports
+      .filter((report) => {
+        if (report.deleted) return false;
+        const sRow = studentRowMap.get(report.studentId);
+        const grade = sRow?.enrollment?.gradeNumber;
+        const clsId = sRow?.schoolClass?.id;
 
-      if (filterLevel !== 'ALL') {
-        const allowedGrades = SCHOOL_LEVEL_GRADES[filterLevel];
-        if (grade == null || !allowedGrades.includes(grade)) return false;
-      }
-      if (filterGrade !== 'ALL') {
-        if (grade !== Number(filterGrade)) return false;
-      }
-      if (filterClassId !== 'ALL') {
-        if (clsId !== filterClassId) return false;
-      }
-      return true;
-    });
-  }, [reports, rows, filterLevel, filterGrade, filterClassId]);
+        if (filterLevel !== 'ALL') {
+          const allowedGrades = SCHOOL_LEVEL_GRADES[filterLevel];
+          if (grade == null || !allowedGrades.includes(grade)) return false;
+        }
+        if (filterGrade !== 'ALL') {
+          if (grade !== Number(filterGrade)) return false;
+        }
+        if (filterClassId !== 'ALL') {
+          if (clsId !== filterClassId) return false;
+        }
+
+        // Date range filtering
+        if (dateMode === 'CURRENT') {
+          if (!(report.startDate <= today && today <= report.endDate)) {
+            return false;
+          }
+        } else if (dateMode === 'SINGLE') {
+          if (singleDate && !(report.startDate <= singleDate && singleDate <= report.endDate)) {
+            return false;
+          }
+        } else if (dateMode === 'RANGE') {
+          if (rangeStart && report.endDate < rangeStart) return false;
+          if (rangeEnd && report.startDate > rangeEnd) return false;
+        }
+        // dateMode === 'ALL' shows all history
+
+        return true;
+      })
+      .sort((a, b) => b.startDate.localeCompare(a.startDate) || b.createdAt.localeCompare(a.createdAt));
+  }, [
+    reports,
+    studentRowMap,
+    filterLevel,
+    filterGrade,
+    filterClassId,
+    dateMode,
+    today,
+    singleDate,
+    rangeStart,
+    rangeEnd,
+  ]);
 
   async function handleExport(format: 'xlsx' | 'csv' | 'drive') {
     setExporting(true);
     try {
       const db = getDb();
+      const exportDates = (() => {
+        if (dateMode === 'CURRENT') {
+          return { startDate: today, endDate: today };
+        }
+        if (dateMode === 'SINGLE' && singleDate) {
+          return { startDate: singleDate, endDate: singleDate };
+        }
+        if (dateMode === 'RANGE') {
+          return {
+            startDate: rangeStart || undefined,
+            endDate: rangeEnd || undefined,
+          };
+        }
+        return {};
+      })();
+
       const rosters = prepareOfficialSickRosters(db, {
         academicYearId: year?.id,
         schoolLevel: filterLevel === 'ALL' ? null : filterLevel,
         gradeNumber: filterGrade === 'ALL' ? null : Number(filterGrade),
         classId: filterClassId === 'ALL' ? null : filterClassId,
         language,
+        ...exportDates,
       });
       const selectedClassObj = filterClassId !== 'ALL' ? classes.find((c) => c.id === filterClassId) : null;
       const classLbl = selectedClassObj ? classLabel(selectedClassObj, language) : null;
@@ -179,7 +233,33 @@ export function SickReportsPage() {
     }
   }
 
-  const studentMap = useMemo(() => new Map(rows.map((row) => [row.student.id, row.student])), [rows]);
+  async function handleDeleteReport() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const db = getDb();
+      await db.repos.sickReports.remove(deleteTarget.id);
+
+      // Clean up linked attendance records
+      const linked = db
+        .list('attendance')
+        .filter((att) => att.sickReportId === deleteTarget.id && !att.deleted);
+      for (const att of linked) {
+        try {
+          await db.repos.attendance.remove(att.id);
+        } catch {
+          // ignore
+        }
+      }
+
+      toast.success(t('common.deleted'));
+      setDeleteTarget(null);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const columns = useMemo<ColumnDef<EntityOf<'sickReports'>, unknown>[]>(
     () => [
@@ -187,43 +267,75 @@ export function SickReportsPage() {
         id: 'student',
         header: t('sick.student'),
         accessorFn: (report) => studentMap.get(report.studentId)?.khmerName,
-        cell: ({ row }) => (
-          <div>
-            <p className="font-semibold text-xs text-foreground">
-              {studentMap.get(row.original.studentId)?.khmerName ?? '—'}
-            </p>
-            <p className="font-mono text-[11px] text-muted-foreground">
-              {studentMap.get(row.original.studentId)?.studentCode}
-            </p>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const student = studentMap.get(row.original.studentId);
+          const studentRow = studentRowMap.get(row.original.studentId);
+          const cls = studentRow?.schoolClass;
+          const grade = studentRow?.enrollment?.gradeNumber;
+          return (
+            <div>
+              <p className="font-semibold text-xs text-foreground">
+                {student?.khmerName ?? '—'}
+                {student?.englishName ? (
+                  <span className="font-normal text-muted-foreground ml-1">
+                    ({student.englishName})
+                  </span>
+                ) : null}
+              </p>
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span className="font-mono">{student?.studentCode}</span>
+                {cls ? (
+                  <>
+                    <span>·</span>
+                    <span className="font-medium text-foreground/80">{classLabel(cls, language)}</span>
+                  </>
+                ) : grade != null ? (
+                  <>
+                    <span>·</span>
+                    <span className="font-medium text-foreground/80">{gradeLabel(grade, language)}</span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          );
+        },
       },
       {
         id: 'dates',
         header: t('common.dateRange'),
         accessorFn: (report) => report.startDate,
-        cell: ({ row }) => (
-          <div className="text-xs">
-            <span className="font-medium text-foreground">
-              {formatDate(row.original.startDate, language)} – {formatDate(row.original.endDate, language)}
-            </span>
-            <span className="block text-[11px] text-muted-foreground">
-              {t('sick.schoolDays', {
-                count: countSchoolDays(row.original.startDate, row.original.endDate, school, events, {
-                  gradeNumber: rows.find((entry) => entry.student.id === row.original.studentId)?.enrollment?.gradeNumber,
-                  classIds: rows.find((entry) => entry.student.id === row.original.studentId)?.schoolClass?.id
-                    ? [rows.find((entry) => entry.student.id === row.original.studentId)!.schoolClass!.id]
-                    : [],
-                }),
-              })}
-            </span>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const isCurrent = row.original.startDate <= today && today <= row.original.endDate;
+          return (
+            <div className="text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="font-medium text-foreground">
+                  {formatDate(row.original.startDate, language)} – {formatDate(row.original.endDate, language)}
+                </span>
+                {isCurrent ? (
+                  <Badge variant="warning" className="text-[10px] px-1.5 py-0 font-medium">
+                    {t('sick.activeToday', 'ឈឺថ្ងៃនេះ')}
+                  </Badge>
+                ) : null}
+              </div>
+              <span className="block text-[11px] text-muted-foreground">
+                {t('sick.schoolDays', {
+                  count: countSchoolDays(row.original.startDate, row.original.endDate, school, events, {
+                    gradeNumber: rows.find((entry) => entry.student.id === row.original.studentId)?.enrollment?.gradeNumber,
+                    classIds: rows.find((entry) => entry.student.id === row.original.studentId)?.schoolClass?.id
+                      ? [rows.find((entry) => entry.student.id === row.original.studentId)!.schoolClass!.id]
+                      : [],
+                  }),
+                })}
+              </span>
+            </div>
+          );
+        },
       },
       {
         accessorKey: 'reason',
         header: t('sick.reason'),
-        cell: ({ row }) => <span className="line-clamp-2 max-w-[220px] text-xs">{row.original.reason}</span>,
+        cell: ({ row }) => <span className="line-clamp-2 max-w-[240px] text-xs">{row.original.reason}</span>,
       },
       {
         id: 'notified',
@@ -243,26 +355,11 @@ export function SickReportsPage() {
         ),
       },
       {
-        accessorKey: 'approvalStatus',
-        header: t('sick.status'),
-        cell: ({ row }) => <StatusBadge status={row.original.approvalStatus} />,
-      },
-      {
         id: 'actions',
         header: '',
         enableSorting: false,
         cell: ({ row }) => (
           <div className="flex justify-end gap-1">
-            {can('SICK_REPORT_APPROVE') && row.original.approvalStatus === 'PENDING' ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setApproving(row.original)}
-                aria-label={t('sick.approve')}
-              >
-                <Check className="size-4 text-success" />
-              </Button>
-            ) : null}
             {can('SICK_REPORT_UPDATE') ? (
               <Button
                 variant="ghost"
@@ -276,40 +373,23 @@ export function SickReportsPage() {
                 <Pencil className="size-4" />
               </Button>
             ) : null}
+            {can('SICK_REPORT_UPDATE') ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                onClick={() => setDeleteTarget(row.original)}
+                aria-label={t('common.delete')}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            ) : null}
           </div>
         ),
       },
     ],
-    [t, language, studentMap, school, events, rows, can],
+    [t, language, studentMap, studentRowMap, school, events, rows, today, can],
   );
-
-  async function decide(approve: boolean) {
-    if (!approving) return;
-    setBusy(true);
-    try {
-      const db = getDb();
-      const updated = await db.repos.sickReports.update(approving.id, {
-        approvalStatus: approve ? 'APPROVED' : 'REJECTED',
-        approvedBy: db.actor?.id ?? null,
-        approvedAt: new Date().toISOString(),
-        approvalNote,
-      });
-      if (approve) {
-        const result = await applySickReportAttendance(db, updated);
-        toast.success(
-          `${t('sick.approve')} · ${t('attendance.saved')} (${result.written})`,
-        );
-      } else {
-        toast.success(t('common.savedLocally'));
-      }
-      setApproving(null);
-      setApprovalNote('');
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="space-y-4">
@@ -354,6 +434,8 @@ export function SickReportsPage() {
           </div>
         }
       />
+
+      {/* Filter Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={filterLevel}
@@ -409,7 +491,106 @@ export function SickReportsPage() {
             ))}
           </SelectContent>
         </Select>
+
+        {/* Date Filter Mode Selector */}
+        <Select
+          value={dateMode}
+          onValueChange={(val) => {
+            setDateMode(val as typeof dateMode);
+            if (val === 'SINGLE' && !singleDate) {
+              setSingleDate(today);
+            }
+          }}
+        >
+          <SelectTrigger className="w-[170px]">
+            <Calendar className="size-3.5 mr-1.5 text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="CURRENT">{t('sick.currentlySick', 'សិស្សកំពុងឈឺ (ថ្ងៃនេះ)')}</SelectItem>
+            <SelectItem value="SINGLE">{t('sick.byDate', 'កាលបរិច្ឆេទជាក់លាក់')}</SelectItem>
+            <SelectItem value="RANGE">{t('sick.dateRange', 'ចន្លោះកាលបរិច្ឆេទ')}</SelectItem>
+            <SelectItem value="ALL">{t('sick.allHistory', 'ប្រវត្តិទាំងអស់')}</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Dynamic Date Controls based on dateMode */}
+        {dateMode === 'CURRENT' && (
+          <div className="flex items-center gap-1.5">
+            <DatePicker
+              value={today}
+              onChange={(newVal) => {
+                if (!newVal) {
+                  setDateMode('ALL');
+                } else if (newVal !== today) {
+                  setSingleDate(newVal);
+                  setDateMode('SINGLE');
+                }
+              }}
+              className="w-[145px]"
+            />
+          </div>
+        )}
+
+        {dateMode === 'SINGLE' && (
+          <div className="flex items-center gap-1.5">
+            <DatePicker
+              value={singleDate}
+              onChange={(newVal) => {
+                if (!newVal) {
+                  setDateMode('ALL');
+                } else {
+                  setSingleDate(newVal);
+                }
+              }}
+              className="w-[145px]"
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDateMode('CURRENT');
+                setSingleDate(today);
+              }}
+              className="h-9 px-2 text-xs text-primary"
+            >
+              {t('sick.activeToday', 'ថ្ងៃនេះ')}
+            </Button>
+          </div>
+        )}
+
+        {dateMode === 'RANGE' && (
+          <div className="flex items-center gap-1.5">
+            <DatePicker
+              value={rangeStart}
+              onChange={setRangeStart}
+              placeholder={t('sick.startDate')}
+              className="w-[140px]"
+            />
+            <span className="text-xs text-muted-foreground">→</span>
+            <DatePicker
+              value={rangeEnd}
+              onChange={setRangeEnd}
+              min={rangeStart}
+              placeholder={t('sick.endDate')}
+              className="w-[140px]"
+            />
+          </div>
+        )}
+
+        {dateMode === 'ALL' && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDateMode('CURRENT')}
+            className="h-9 text-xs gap-1.5"
+          >
+            <span className="size-2 rounded-full bg-warning" />
+            <span>{t('sick.currentlySick', 'សិស្សកំពុងឈឺ (ថ្ងៃនេះ)')}</span>
+          </Button>
+        )}
       </div>
+
       <DataTable
         data={filteredReports}
         columns={columns}
@@ -417,11 +598,13 @@ export function SickReportsPage() {
         searchPlaceholder={t('common.searchPlaceholder')}
         emptyTitle={t('sick.noReports')}
       />
+
       <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
         <Stethoscope className="size-3.5" />
         {t('sick.restrictedHint')}
       </p>
 
+      {/* Sick Report Create / Edit Modal */}
       <Dialog open={open} onOpenChange={setOpen}>
         {open ? (
           <SickForm
@@ -434,40 +617,38 @@ export function SickReportsPage() {
         ) : null}
       </Dialog>
 
-      <Dialog open={Boolean(approving)} onOpenChange={(value) => !value && setApproving(null)}>
-        {approving ? (
+      {/* Delete Confirmation Modal */}
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(val) => !val && setDeleteTarget(null)}>
+        {deleteTarget ? (
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{t('sick.approval')}</DialogTitle>
+              <DialogTitle className="flex items-center gap-2 text-destructive">
+                <Trash2 className="size-5" />
+                <span>{t('sick.deleteReport', 'លុបរបាយការណ៍ឈឺ')}</span>
+              </DialogTitle>
             </DialogHeader>
-            <p className="text-sm text-muted-foreground">
-              {formatDate(approving.startDate, language)} – {formatDate(approving.endDate, language)}
+            <p className="text-sm text-foreground">
+              {t(
+                'sick.deleteConfirm',
+                'តើអ្នកពិតជាចង់លុបរបាយការណ៍ឈឺនេះមែនទេ? កំណត់ត្រាវត្តមានដែលបានសម្គាល់ថា ឈឺ សម្រាប់រយៈពេលនេះនឹងត្រូវបានសម្អាត។',
+              )}
             </p>
-            <p className="mt-1 text-sm">{approving.reason}</p>
-            <Field label={t('common.notes')} className="mt-3">
-              <Textarea
-                value={approvalNote}
-                onChange={(event) => setApprovalNote(event.target.value)}
-                rows={2}
-              />
-            </Field>
-            <p className="mt-2 text-[11px] text-muted-foreground">{t('sick.restrictedHint')}</p>
+            <div className="rounded-lg border bg-muted/40 p-3 text-xs space-y-1">
+              <p className="font-semibold text-foreground">
+                {studentMap.get(deleteTarget.studentId)?.khmerName} ({studentMap.get(deleteTarget.studentId)?.studentCode})
+              </p>
+              <p className="text-muted-foreground">
+                {formatDate(deleteTarget.startDate, language)} – {formatDate(deleteTarget.endDate, language)}
+              </p>
+              <p className="text-muted-foreground italic">{deleteTarget.reason}</p>
+            </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setApproving(null)} disabled={busy}>
+              <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>
                 {t('common.cancel')}
               </Button>
-              <Button
-                variant="outline"
-                className="text-destructive"
-                onClick={() => void decide(false)}
-                disabled={busy}
-              >
-                <X className="size-4" />
-                {t('sick.reject')}
-              </Button>
-              <Button onClick={() => void decide(true)} loading={busy}>
-                <Check className="size-4" />
-                {t('sick.approve')}
+              <Button variant="destructive" onClick={() => void handleDeleteReport()} loading={deleting}>
+                <Trash2 className="size-4" />
+                {t('common.delete')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -497,8 +678,8 @@ function SickForm({
   const [filterClassId, setFilterClassId] = useState<string>('ALL');
 
   const [studentId, setStudentId] = useState(report?.studentId ?? '');
-  const [startDate, setStartDate] = useState(report?.startDate ?? new Date().toISOString().slice(0, 10));
-  const [endDate, setEndDate] = useState(report?.endDate ?? new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(report?.startDate ?? cambodiaToday());
+  const [endDate, setEndDate] = useState(report?.endDate ?? cambodiaToday());
   const [reason, setReason] = useState(report?.reason ?? '');
   const [restrictedNotes, setRestrictedNotes] = useState(report?.restrictedNotes ?? '');
   const [guardianNotified, setGuardianNotified] = useState(report?.guardianNotified ?? false);
@@ -591,21 +772,20 @@ function SickForm({
         reason,
         restrictedNotes,
         guardianNotified,
-        guardianNotifiedAt: guardianNotified ? new Date().toISOString() : null,
-        approvalStatus: report?.approvalStatus ?? ('PENDING' as const),
-        approvedBy: report?.approvedBy ?? null,
-        approvedAt: report?.approvedAt ?? null,
+        guardianNotifiedAt: guardianNotified ? (report?.guardianNotifiedAt ?? new Date().toISOString()) : null,
+        approvalStatus: 'APPROVED' as const,
+        approvedBy: report?.approvedBy ?? db.actor?.id ?? null,
+        approvedAt: report?.approvedAt ?? new Date().toISOString(),
         approvalNote: report?.approvalNote ?? '',
         attachmentFileIds: report?.attachmentFileIds ?? [],
         linkedAttendanceIds: report?.linkedAttendanceIds ?? [],
       };
       if (report) {
         const updated = await db.repos.sickReports.update(report.id, payload);
-        if (updated.approvalStatus === 'APPROVED') {
-          await applySickReportAttendance(db, updated);
-        }
+        await applySickReportAttendance(db, updated);
       } else {
-        await db.repos.sickReports.create(payload);
+        const created = await db.repos.sickReports.create(payload);
+        await applySickReportAttendance(db, created);
       }
       toast.success(t('common.savedLocally'));
       onClose();

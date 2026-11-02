@@ -717,7 +717,15 @@
     "notificationHint": "Record when the guardian was informed.",
     "noReports": "No sick reports yet.",
     "sensitive": "Restricted",
-    "alreadyApproved": "This report has already been approved."
+    "alreadyApproved": "This report has already been approved.",
+    "currentlySick": "Currently Sick (Today)",
+    "allHistory": "All History",
+    "byDate": "Specific Date",
+    "dateRange": "Date Range",
+    "filterDate": "Date",
+    "activeToday": "Sick today",
+    "deleteReport": "Delete sick report",
+    "deleteConfirm": "Are you sure you want to delete this sick report? Any attendance marked as SICK for this period will be cleaned up."
   },
   "leave": {
     "title": "Student leave",

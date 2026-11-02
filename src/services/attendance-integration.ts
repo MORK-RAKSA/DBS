@@ -35,6 +35,25 @@ export async function applySickReportAttendance(
   if (!schoolClass) return { written: 0, skipped: 0, errors: ['Class not found.'] };
 
   const attendance = db.list('attendance');
+
+  // Clean up any previously linked attendance records that fall outside the new date range or student
+  const previouslyLinked = attendance.filter(
+    (item) => item.sickReportId === report.id && !item.deleted,
+  );
+  for (const prev of previouslyLinked) {
+    if (
+      prev.studentId !== report.studentId ||
+      prev.date < report.startDate ||
+      prev.date > report.endDate
+    ) {
+      try {
+        await db.repos.attendance.remove(prev.id);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   let written = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -125,6 +144,25 @@ export async function applyLeaveAttendance(
   const schoolClass = db.list('classes').find((item) => item.id === enrollment.classId);
   if (!schoolClass) return { written: 0, skipped: 0, errors: ['Class not found.'] };
   const attendance = db.list('attendance');
+
+  // Clean up any previously linked attendance records that fall outside the new date range or student
+  const previouslyLinked = attendance.filter(
+    (item) => item.leaveRequestId === request.id && !item.deleted,
+  );
+  for (const prev of previouslyLinked) {
+    if (
+      prev.studentId !== request.studentId ||
+      prev.date < request.startDate ||
+      prev.date > request.endDate
+    ) {
+      try {
+        await db.repos.attendance.remove(prev.id);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   let written = 0;
   let skipped = 0;
   const errors: string[] = [];
