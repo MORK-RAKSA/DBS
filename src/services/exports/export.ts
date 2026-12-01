@@ -2,14 +2,17 @@ import { gradeLabel, classLabel } from '@/lib/school-labels';
 import { PermissionError } from '@/services/db/errors';
 import Papa from 'papaparse';
 import XLSX from 'xlsx-js-style';
-import { t } from '@/i18n';
+import { i18n, t } from '@/i18n';
 import type { SchoolDatabase } from '@/services/db/database';
 import { cambodiaToday, formatDate } from '@/lib/date';
 import { SCHOOL_LEVEL_GRADES, type SchoolLevel } from '@/lib/constants';
 
+const khmerHeading = i18n.getFixedT('km');
+
 export interface ExportColumn {
   key: string;
   label: string;
+  exportLabel?: string;
   width?: number;
 }
 
@@ -50,15 +53,10 @@ export function sanitizeFileName(name: string): string {
 }
 
 export function exportCsv(columns: ExportColumn[], rows: ExportRow[], fileName: string): void {
-  const data = rows.map((row) => {
-    const record: Record<string, string | number> = {};
-    for (const column of columns) {
-      const cell = safeCell(row[column.key]);
-      record[column.label] = cell;
-    }
-    return record;
-  });
-  const csv = Papa.unparse(data, { quotes: true });
+  const csv = Papa.unparse({
+    fields: columns.map((column) => column.exportLabel ?? column.label),
+    data: rows.map((row) => columns.map((column) => safeCell(row[column.key]))),
+  }, { quotes: true });
   // UTF-8 BOM keeps Khmer readable in Excel on Windows.
   download(
     new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
@@ -86,7 +84,7 @@ export function exportXlsx(
   };
 
   for (const sheet of sheets) {
-    const header = sheet.columns.map((column) => column.label);
+    const header = sheet.columns.map((column) => column.exportLabel ?? column.label);
     const body = sheet.rows.map((row) => sheet.columns.map((column) => safeCell(row[column.key])));
     const worksheet = XLSX.utils.aoa_to_sheet([header, ...body]);
     worksheet['!cols'] = sheet.columns.map((column) => ({
@@ -157,10 +155,10 @@ export function exportFullSchool(
   const years = db.list('academicYears').filter((y) => !y.deleted);
   if (years.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'label', label: t('years.title'), width: 22 },
-      { key: 'startDate', label: t('common.startDate'), width: 14 },
-      { key: 'endDate', label: t('common.endDate'), width: 14 },
-      { key: 'status', label: t('common.status'), width: 12 },
+      { key: 'label', label: khmerHeading('years.title'), width: 22 },
+      { key: 'startDate', label: khmerHeading('common.startDate'), width: 14 },
+      { key: 'endDate', label: khmerHeading('common.endDate'), width: 14 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
     ];
     const rows = years.map((year) => ({
       label: year.label,
@@ -175,15 +173,15 @@ export function exportFullSchool(
   const students = db.list('students').filter((s) => !s.deleted);
   if (students.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'studentCode', label: t('students.code'), width: 14 },
-      { key: 'khmerName', label: t('students.khmerName'), width: 26 },
-      { key: 'englishName', label: t('students.englishName'), width: 26 },
-      { key: 'gender', label: t('common.gender'), width: 10 },
-      { key: 'dateOfBirth', label: t('students.dateOfBirth'), width: 14 },
-      { key: 'placeOfBirth', label: t('students.placeOfBirth'), width: 24 },
-      { key: 'nationality', label: t('students.nationality'), width: 16 },
-      { key: 'enrollmentDate', label: t('students.enrollmentDate'), width: 14 },
-      { key: 'status', label: t('common.status'), width: 12 },
+      { key: 'studentCode', label: khmerHeading('students.code'), width: 14 },
+      { key: 'khmerName', label: khmerHeading('students.khmerName'), width: 26 },
+      { key: 'englishName', label: khmerHeading('students.englishName'), width: 26 },
+      { key: 'gender', label: khmerHeading('common.gender'), width: 10 },
+      { key: 'dateOfBirth', label: khmerHeading('students.dateOfBirth'), width: 14 },
+      { key: 'placeOfBirth', label: khmerHeading('students.placeOfBirth'), width: 24 },
+      { key: 'nationality', label: khmerHeading('students.nationality'), width: 16 },
+      { key: 'enrollmentDate', label: khmerHeading('students.enrollmentDate'), width: 14 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
     ];
     const rows = students.map((student) => ({
       studentCode: student.studentCode,
@@ -203,12 +201,12 @@ export function exportFullSchool(
   const enrollments = db.list('studentEnrollments').filter((e) => !e.deleted);
   if (enrollments.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'studentId', label: t('students.id'), width: 14 },
-      { key: 'academicYearId', label: t('years.id'), width: 14 },
-      { key: 'gradeNumber', label: t('grades.grade'), width: 10 },
-      { key: 'classId', label: t('classes.id'), width: 14 },
-      { key: 'status', label: t('common.status'), width: 12 },
-      { key: 'enrolledAt', label: t('common.enrolledAt'), width: 14 },
+      { key: 'studentId', label: khmerHeading('students.id'), width: 14 },
+      { key: 'academicYearId', label: khmerHeading('years.id'), width: 14 },
+      { key: 'gradeNumber', label: khmerHeading('grades.grade'), width: 10 },
+      { key: 'classId', label: khmerHeading('classes.id'), width: 14 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
+      { key: 'enrolledAt', label: khmerHeading('common.enrolledAt'), width: 14 },
     ];
     const rows = enrollments.map((item) => ({
       studentId: item.studentId,
@@ -225,13 +223,13 @@ export function exportFullSchool(
   const guardians = db.list('guardians').filter((g) => !g.deleted);
   if (guardians.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'khmerName', label: t('guardians.khmerName'), width: 26 },
-      { key: 'englishName', label: t('guardians.englishName'), width: 26 },
-      { key: 'gender', label: t('common.gender'), width: 10 },
-      { key: 'phone', label: t('common.phone'), width: 16 },
-      { key: 'alternatePhone', label: t('guardians.alternatePhone'), width: 16 },
-      { key: 'occupation', label: t('guardians.occupation'), width: 24 },
-      { key: 'status', label: t('common.status'), width: 12 },
+      { key: 'khmerName', label: khmerHeading('guardians.khmerName'), width: 26 },
+      { key: 'englishName', label: khmerHeading('guardians.englishName'), width: 26 },
+      { key: 'gender', label: khmerHeading('common.gender'), width: 10 },
+      { key: 'phone', label: khmerHeading('common.phone'), width: 16 },
+      { key: 'alternatePhone', label: khmerHeading('guardians.alternatePhone'), width: 16 },
+      { key: 'occupation', label: khmerHeading('guardians.occupation'), width: 24 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
     ];
     const rows = guardians.map((g) => ({
       khmerName: g.khmerName,
@@ -249,11 +247,11 @@ export function exportFullSchool(
   const links = db.list('studentGuardians').filter((l) => !l.deleted);
   if (links.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'studentId', label: t('students.id'), width: 14 },
-      { key: 'guardianId', label: t('guardians.id'), width: 14 },
-      { key: 'relationship', label: t('guardians.relationship'), width: 20 },
-      { key: 'isPrimary', label: t('guardians.primary'), width: 12 },
-      { key: 'isEmergency', label: t('guardians.emergency'), width: 12 },
+      { key: 'studentId', label: khmerHeading('students.id'), width: 14 },
+      { key: 'guardianId', label: khmerHeading('guardians.id'), width: 14 },
+      { key: 'relationship', label: khmerHeading('guardians.relationship'), width: 20 },
+      { key: 'isPrimary', label: khmerHeading('guardians.primary'), width: 12 },
+      { key: 'isEmergency', label: khmerHeading('guardians.emergency'), width: 12 },
     ];
     const rows = links.map((l) => ({
       studentId: l.studentId,
@@ -269,14 +267,14 @@ export function exportFullSchool(
   const teachers = db.list('teachers').filter((t) => !t.deleted);
   if (teachers.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'teacherCode', label: t('teachers.code'), width: 14 },
-      { key: 'khmerName', label: t('teachers.khmerName'), width: 26 },
-      { key: 'englishName', label: t('teachers.englishName'), width: 26 },
-      { key: 'gender', label: t('common.gender'), width: 10 },
-      { key: 'dateOfBirth', label: t('teachers.dateOfBirth'), width: 14 },
-      { key: 'phone', label: t('common.phone'), width: 16 },
-      { key: 'email', label: t('common.email'), width: 26 },
-      { key: 'status', label: t('common.status'), width: 12 },
+      { key: 'teacherCode', label: khmerHeading('teachers.code'), width: 14 },
+      { key: 'khmerName', label: khmerHeading('teachers.khmerName'), width: 26 },
+      { key: 'englishName', label: khmerHeading('teachers.englishName'), width: 26 },
+      { key: 'gender', label: khmerHeading('common.gender'), width: 10 },
+      { key: 'dateOfBirth', label: khmerHeading('teachers.dateOfBirth'), width: 14 },
+      { key: 'phone', label: khmerHeading('common.phone'), width: 16 },
+      { key: 'email', label: khmerHeading('common.email'), width: 26 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
     ];
     const rows = teachers.map((teacher) => ({
       teacherCode: teacher.teacherCode,
@@ -295,16 +293,16 @@ export function exportFullSchool(
   const staff = db.list('staff').filter((s) => !s.deleted);
   if (staff.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'staffCode', label: t('staff.code'), width: 14 },
-      { key: 'khmerName', label: t('staff.khmerName'), width: 26 },
-      { key: 'englishName', label: t('staff.englishName'), width: 26 },
-      { key: 'gender', label: t('common.gender'), width: 10 },
-      { key: 'dateOfBirth', label: t('staff.dateOfBirth'), width: 14 },
-      { key: 'phone', label: t('common.phone'), width: 16 },
-      { key: 'email', label: t('common.email'), width: 26 },
-      { key: 'jobTitle', label: t('staff.jobTitle'), width: 24 },
-      { key: 'department', label: t('staff.department'), width: 20 },
-      { key: 'employmentStatus', label: t('common.status'), width: 14 },
+      { key: 'staffCode', label: khmerHeading('staff.code'), width: 14 },
+      { key: 'khmerName', label: khmerHeading('staff.khmerName'), width: 26 },
+      { key: 'englishName', label: khmerHeading('staff.englishName'), width: 26 },
+      { key: 'gender', label: khmerHeading('common.gender'), width: 10 },
+      { key: 'dateOfBirth', label: khmerHeading('staff.dateOfBirth'), width: 14 },
+      { key: 'phone', label: khmerHeading('common.phone'), width: 16 },
+      { key: 'email', label: khmerHeading('common.email'), width: 26 },
+      { key: 'jobTitle', label: khmerHeading('staff.jobTitle'), width: 24 },
+      { key: 'department', label: khmerHeading('staff.department'), width: 20 },
+      { key: 'employmentStatus', label: khmerHeading('common.status'), width: 14 },
     ];
     const rows = staff.map((member) => ({
       staffCode: member.staffCode,
@@ -325,13 +323,13 @@ export function exportFullSchool(
   const classes = db.list('classes').filter((c) => !c.deleted);
   if (classes.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'id', label: t('classes.id'), width: 14 },
-      { key: 'gradeNumber', label: t('classes.grade'), width: 10 },
-      { key: 'label', label: t('classes.label'), width: 12 },
-      { key: 'room', label: t('classes.room'), width: 16 },
-      { key: 'capacity', label: t('classes.capacity'), width: 12 },
-      { key: 'homeroomTeacherId', label: t('classes.homeroomTeacher'), width: 24 },
-      { key: 'status', label: t('common.status'), width: 12 },
+      { key: 'id', label: khmerHeading('classes.id'), width: 14 },
+      { key: 'gradeNumber', label: khmerHeading('classes.grade'), width: 10 },
+      { key: 'label', label: khmerHeading('classes.label'), width: 12 },
+      { key: 'room', label: khmerHeading('classes.room'), width: 16 },
+      { key: 'capacity', label: khmerHeading('classes.capacity'), width: 12 },
+      { key: 'homeroomTeacherId', label: khmerHeading('classes.homeroomTeacher'), width: 24 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
     ];
     const rows = classes.map((item) => ({
       id: item.id,
@@ -349,11 +347,11 @@ export function exportFullSchool(
   const subjects = db.list('subjects').filter((s) => !s.deleted);
   if (subjects.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'code', label: t('subjects.code'), width: 14 },
-      { key: 'nameKm', label: t('subjects.nameKm'), width: 26 },
-      { key: 'nameEn', label: t('subjects.nameEn'), width: 26 },
-      { key: 'gradeNumbers', label: t('subjects.grades'), width: 18 },
-      { key: 'active', label: t('common.active'), width: 12 },
+      { key: 'code', label: khmerHeading('subjects.code'), width: 14 },
+      { key: 'nameKm', label: khmerHeading('subjects.nameKm'), width: 26 },
+      { key: 'nameEn', label: khmerHeading('subjects.nameEn'), width: 26 },
+      { key: 'gradeNumbers', label: khmerHeading('subjects.grades'), width: 18 },
+      { key: 'active', label: khmerHeading('common.active'), width: 12 },
     ];
     const rows = subjects.map((subject) => ({
       code: subject.code,
@@ -369,12 +367,12 @@ export function exportFullSchool(
   const assignments = db.list('teachingAssignments').filter((a) => !a.deleted);
   if (assignments.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'teacherId', label: t('teachers.id'), width: 14 },
-      { key: 'subjectId', label: t('subjects.id'), width: 14 },
-      { key: 'classId', label: t('classes.id'), width: 14 },
-      { key: 'academicYearId', label: t('years.id'), width: 14 },
-      { key: 'startDate', label: t('common.startDate'), width: 14 },
-      { key: 'endDate', label: t('common.endDate'), width: 14 },
+      { key: 'teacherId', label: khmerHeading('teachers.id'), width: 14 },
+      { key: 'subjectId', label: khmerHeading('subjects.id'), width: 14 },
+      { key: 'classId', label: khmerHeading('classes.id'), width: 14 },
+      { key: 'academicYearId', label: khmerHeading('years.id'), width: 14 },
+      { key: 'startDate', label: khmerHeading('common.startDate'), width: 14 },
+      { key: 'endDate', label: khmerHeading('common.endDate'), width: 14 },
     ];
     const rows = assignments.map((a) => ({
       teacherId: a.teacherId,
@@ -391,13 +389,13 @@ export function exportFullSchool(
   const attendance = db.list('attendance').filter((a) => !a.deleted);
   if (attendance.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'studentId', label: t('students.id'), width: 14 },
-      { key: 'classId', label: t('classes.id'), width: 14 },
-      { key: 'academicYearId', label: t('years.id'), width: 14 },
-      { key: 'date', label: t('common.date'), width: 14 },
-      { key: 'sessionId', label: t('common.session'), width: 16 },
-      { key: 'status', label: t('attendance.status'), width: 12 },
-      { key: 'reason', label: t('attendance.reason'), width: 30 },
+      { key: 'studentId', label: khmerHeading('students.id'), width: 14 },
+      { key: 'classId', label: khmerHeading('classes.id'), width: 14 },
+      { key: 'academicYearId', label: khmerHeading('years.id'), width: 14 },
+      { key: 'date', label: khmerHeading('common.date'), width: 14 },
+      { key: 'sessionId', label: khmerHeading('common.session'), width: 16 },
+      { key: 'status', label: khmerHeading('attendance.status'), width: 12 },
+      { key: 'reason', label: khmerHeading('attendance.reason'), width: 30 },
     ];
     const rows = attendance.map((a) => ({
       studentId: a.studentId,
@@ -415,20 +413,20 @@ export function exportFullSchool(
   const sick = db.list('sickReports').filter((s) => !s.deleted);
   if (sick.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'studentId', label: t('students.id'), width: 14 },
-      { key: 'startDate', label: t('sick.startDate'), width: 14 },
-      { key: 'endDate', label: t('sick.endDate'), width: 14 },
-      { key: 'reason', label: t('sick.reason'), width: 40 },
-      { key: 'approvalStatus', label: t('sick.approval'), width: 14 },
-      { key: 'guardianNotified', label: t('sick.guardianNotified'), width: 12 },
+      { key: 'studentId', label: khmerHeading('students.id'), width: 14 },
+      { key: 'startDate', label: khmerHeading('sick.startDate'), width: 14 },
+      { key: 'endDate', label: khmerHeading('sick.endDate'), width: 14 },
+      { key: 'reason', label: khmerHeading('sick.reason'), width: 40 },
+      { key: 'medicalDetails', label: khmerHeading('sick.restricted'), width: 40 },
+      { key: 'guardianNotified', label: khmerHeading('sick.guardianNotified'), width: 12 },
     ];
     const rows = sick.map((s) => ({
       studentId: s.studentId,
       startDate: s.startDate,
       endDate: s.endDate,
       reason: s.reason,
-      approvalStatus: t(`sickApproval.${s.approvalStatus}`),
-      guardianNotified: s.guardianNotified ? t('common.yes') : t('common.no'),
+      medicalDetails: s.restrictedNotes,
+      guardianNotified: s.guardianNotified ? '☑' : '☐',
     }));
     sheets.push({ name: t('sickReports.title'), columns, rows });
   }
@@ -437,12 +435,12 @@ export function exportFullSchool(
   const leaves = db.list('leaveRequests').filter((l) => !l.deleted);
   if (leaves.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'studentId', label: t('students.id'), width: 14 },
-      { key: 'leaveType', label: t('leave.type'), width: 16 },
-      { key: 'startDate', label: t('leave.startDate'), width: 14 },
-      { key: 'endDate', label: t('leave.endDate'), width: 14 },
-      { key: 'status', label: t('leave.status'), width: 14 },
-      { key: 'guardianName', label: t('leave.guardianName'), width: 24 },
+      { key: 'studentId', label: khmerHeading('students.id'), width: 14 },
+      { key: 'leaveType', label: khmerHeading('leave.type'), width: 16 },
+      { key: 'startDate', label: khmerHeading('leave.startDate'), width: 14 },
+      { key: 'endDate', label: khmerHeading('leave.endDate'), width: 14 },
+      { key: 'status', label: khmerHeading('leave.status'), width: 14 },
+      { key: 'guardianName', label: khmerHeading('leave.guardianName'), width: 24 },
     ];
     const rows = leaves.map((l) => ({
       studentId: l.studentId,
@@ -459,12 +457,12 @@ export function exportFullSchool(
   const users = db.list('users').filter((u) => !u.deleted);
   if (users.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'id', label: t('common.id'), width: 14 },
-      { key: 'email', label: t('common.email'), width: 26 },
-      { key: 'displayName', label: t('common.name'), width: 26 },
-      { key: 'role', label: t('roles.admin'), width: 14 },
-      { key: 'status', label: t('common.status'), width: 12 },
-      { key: 'permissions', label: t('common.permissions'), width: 28 },
+      { key: 'id', label: khmerHeading('common.id'), width: 14 },
+      { key: 'email', label: khmerHeading('common.email'), width: 26 },
+      { key: 'displayName', label: khmerHeading('common.name'), width: 26 },
+      { key: 'role', label: khmerHeading('reports.roleHeading'), width: 14 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
+      { key: 'permissions', label: khmerHeading('common.permissions'), width: 28 },
     ];
     const rows = users.map((u) => ({
       id: u.id,
@@ -481,13 +479,13 @@ export function exportFullSchool(
   const files = db.list('files').filter((f) => !f.deleted);
   if (files.length > 0) {
     const columns: ExportColumn[] = [
-      { key: 'id', label: t('common.id'), width: 14 },
-      { key: 'fileName', label: t('files.name'), width: 30 },
-      { key: 'mimeType', label: t('files.type'), width: 24 },
-      { key: 'size', label: t('files.size'), width: 14 },
-      { key: 'ownerType', label: t('files.ownerType'), width: 18 },
-      { key: 'ownerId', label: t('files.ownerId'), width: 18 },
-      { key: 'status', label: t('common.status'), width: 12 },
+      { key: 'id', label: khmerHeading('common.id'), width: 14 },
+      { key: 'fileName', label: khmerHeading('files.name'), width: 30 },
+      { key: 'mimeType', label: khmerHeading('files.type'), width: 24 },
+      { key: 'size', label: khmerHeading('files.size'), width: 14 },
+      { key: 'ownerType', label: khmerHeading('files.ownerType'), width: 18 },
+      { key: 'ownerId', label: khmerHeading('files.ownerId'), width: 18 },
+      { key: 'status', label: khmerHeading('common.status'), width: 12 },
     ];
     const rows = files.map((f) => ({
       id: f.id,
@@ -522,22 +520,22 @@ export function exportStudentsXlsx(
   const links = db.list('studentGuardians').filter((l) => !l.deleted);
 
   const columns: ExportColumn[] = [
-    { key: 'studentCode', label: t('students.code'), width: 16 },
-    { key: 'khmerName', label: t('students.khmerName'), width: 24 },
-    { key: 'englishName', label: t('students.englishName'), width: 24 },
-    { key: 'gender', label: t('common.gender'), width: 10 },
-    { key: 'dateOfBirth', label: t('students.dateOfBirth'), width: 14 },
-    { key: 'grade', label: t('grades.grade'), width: 10 },
-    { key: 'class', label: t('classes.title'), width: 14 },
-    { key: 'status', label: t('common.status'), width: 12 },
-    { key: 'enrollmentDate', label: t('students.enrollmentDate'), width: 14 },
-    { key: 'phone', label: t('common.phone'), width: 16 },
-    { key: 'primaryGuardian', label: t('guardians.primaryGuardian'), width: 22 },
-    { key: 'guardianPhone', label: t('guardians.phone'), width: 16 },
-    { key: 'province', label: t('address.province'), width: 18 },
-    { key: 'district', label: t('address.district'), width: 18 },
-    { key: 'commune', label: t('address.commune'), width: 18 },
-    { key: 'village', label: t('address.village'), width: 18 },
+    { key: 'studentCode', label: khmerHeading('students.code'), width: 16 },
+    { key: 'khmerName', label: khmerHeading('students.khmerName'), width: 24 },
+    { key: 'englishName', label: khmerHeading('students.englishName'), width: 24 },
+    { key: 'gender', label: khmerHeading('common.gender'), width: 10 },
+    { key: 'dateOfBirth', label: khmerHeading('students.dateOfBirth'), width: 14 },
+    { key: 'grade', label: khmerHeading('grades.grade'), width: 10 },
+    { key: 'class', label: khmerHeading('classes.title'), width: 14 },
+    { key: 'status', label: khmerHeading('common.status'), width: 12 },
+    { key: 'enrollmentDate', label: khmerHeading('students.enrollmentDate'), width: 14 },
+    { key: 'phone', label: khmerHeading('common.phone'), width: 16 },
+    { key: 'primaryGuardian', label: khmerHeading('guardians.primaryGuardian'), width: 22 },
+    { key: 'guardianPhone', label: khmerHeading('guardians.phone'), width: 16 },
+    { key: 'province', label: khmerHeading('address.province'), width: 18 },
+    { key: 'district', label: khmerHeading('address.district'), width: 18 },
+    { key: 'commune', label: khmerHeading('address.commune'), width: 18 },
+    { key: 'village', label: khmerHeading('address.village'), width: 18 },
   ];
 
   const rows: ExportRow[] = students.map((student) => {
@@ -585,15 +583,15 @@ export function exportStaffXlsx(
   const teachers = db.list('teachers').filter((t) => !t.deleted);
 
   const columns: ExportColumn[] = [
-    { key: 'code', label: t('teachers.code'), width: 16 },
-    { key: 'type', label: t('staff.type'), width: 14 },
-    { key: 'khmerName', label: t('teachers.khmerName'), width: 24 },
-    { key: 'englishName', label: t('teachers.englishName'), width: 24 },
-    { key: 'gender', label: t('common.gender'), width: 10 },
-    { key: 'phone', label: t('common.phone'), width: 16 },
-    { key: 'email', label: t('common.email'), width: 24 },
-    { key: 'position', label: t('staff.position'), width: 20 },
-    { key: 'status', label: t('common.status'), width: 12 },
+    { key: 'code', label: khmerHeading('teachers.code'), width: 16 },
+    { key: 'type', label: khmerHeading('staff.type'), width: 14 },
+    { key: 'khmerName', label: khmerHeading('teachers.khmerName'), width: 24 },
+    { key: 'englishName', label: khmerHeading('teachers.englishName'), width: 24 },
+    { key: 'gender', label: khmerHeading('common.gender'), width: 10 },
+    { key: 'phone', label: khmerHeading('common.phone'), width: 16 },
+    { key: 'email', label: khmerHeading('common.email'), width: 24 },
+    { key: 'position', label: khmerHeading('staff.position'), width: 20 },
+    { key: 'status', label: khmerHeading('common.status'), width: 12 },
   ];
 
   const staffRows: ExportRow[] = staff.map((s) => ({
@@ -628,24 +626,6 @@ export function exportStaffXlsx(
     `${sanitizeFileName(school?.nameKm ?? school?.nameEn ?? 'school')}-staff-and-teachers-${new Date().toISOString().slice(0, 10)}`,
     options,
   );
-}
-
-export async function saveExportToDrive(
-  folderKey: string,
-  fileName: string,
-  mimeType: string,
-  bytes: Uint8Array,
-): Promise<{ id: string }> {
-  const { getDrive } = await import('@/services/runtime');
-  const drive = getDrive();
-  if (!drive) throw new Error(t('sync.notConfigured') || 'Google Drive is not connected.');
-  const uploaded = await drive.uploadBinary({
-    folderKey,
-    fileName,
-    mimeType,
-    bytes,
-  });
-  return { id: uploaded.id };
 }
 
 export function printReport(options: {
@@ -850,7 +830,9 @@ export interface OfficialRosterRow {
   dobMonth: string;
   dobYear: number | string;
   sickDuration?: string;
-  statusText?: string;
+  absenceReason?: string;
+  medicalDetails?: string;
+  guardianNotified?: boolean;
   remarks: string;
 }
 
@@ -876,7 +858,7 @@ export interface OfficialRosterFilters {
 export function buildOfficialRosterAoa(roster: OfficialClassRoster): (string | number | null)[][] {
   const aoa: (string | number | null)[][] = [];
   const isSick = Boolean(roster.isSickReport);
-  const padLength = isSick ? 12 : 10;
+  const padLength = isSick ? 13 : 10;
 
   // Row 1: School Header
   aoa.push([roster.schoolName, ...Array(padLength).fill(null)]);
@@ -885,15 +867,23 @@ export function buildOfficialRosterAoa(roster: OfficialClassRoster): (string | n
   aoa.push([roster.classBanner, ...Array(padLength).fill(null)]);
 
   // Row 3: Top header
+  const numberHeading = khmerHeading('reports.rosterNumber');
+  const idHeading = khmerHeading('reports.rosterId');
   if (isSick) {
-    aoa.push(['No', 'ID', 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'រយៈពេលឈឺ', 'ស្ថានភាព', 'ផ្សេងៗ']);
+    aoa.push([
+      numberHeading, idHeading, 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null,
+      khmerHeading('common.date'),
+      khmerHeading('sick.reason'),
+      khmerHeading('sick.restricted'),
+      khmerHeading('sick.guardianNotified'),
+    ]);
   } else {
-    aoa.push(['No', 'ID', 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'ផ្សេងៗ']);
+    aoa.push([numberHeading, idHeading, 'គោត្តនាម និងនាម', null, null, null, 'ភេទ', 'ថ្ងៃខែឆ្នាំកំណើត', null, null, 'ផ្សេងៗ']);
   }
 
   // Row 4: Sub header
   if (isSick) {
-    aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null, null, null]);
+    aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null, null, null, null]);
   } else {
     aoa.push([null, null, 'ខ្មែរ', null, 'ឡាតាំង', null, null, null, null, null, null]);
   }
@@ -913,8 +903,9 @@ export function buildOfficialRosterAoa(roster: OfficialClassRoster): (string | n
         r.dobMonth,
         r.dobYear,
         r.sickDuration ?? '',
-        r.statusText ?? '',
-        r.remarks,
+        r.absenceReason ?? '',
+        r.medicalDetails ?? '',
+        r.guardianNotified ? '☑' : '☐',
       ]);
     } else {
       aoa.push([
@@ -945,7 +936,7 @@ export function createOfficialWorksheet(roster: OfficialClassRoster): XLSX.WorkS
   const aoa = buildOfficialRosterAoa(roster);
   const worksheet = XLSX.utils.aoa_to_sheet(aoa);
   const isSick = Boolean(roster.isSickReport);
-  const totalCols = isSick ? 13 : 11;
+  const totalCols = isSick ? 14 : 11;
   const lastColIdx = totalCols - 1;
 
   if (isSick) {
@@ -962,6 +953,7 @@ export function createOfficialWorksheet(roster: OfficialClassRoster): XLSX.WorkS
       { s: { c: 10, r: 2 }, e: { c: 10, r: 3 } },
       { s: { c: 11, r: 2 }, e: { c: 11, r: 3 } },
       { s: { c: 12, r: 2 }, e: { c: 12, r: 3 } },
+      { s: { c: 13, r: 2 }, e: { c: 13, r: 3 } },
     ];
 
     worksheet['!cols'] = [
@@ -975,9 +967,10 @@ export function createOfficialWorksheet(roster: OfficialClassRoster): XLSX.WorkS
       { wch: 6 },   // ថ្ងៃ
       { wch: 12 },  // ខែ
       { wch: 8 },   // ឆ្នាំ
-      { wch: 32 },  // រយៈពេលឈឺ
-      { wch: 16 },  // ស្ថានភាព
-      { wch: 24 },  // ផ្សេងៗ
+      { wch: 30 },  // Date
+      { wch: 38 },  // Reason for absence
+      { wch: 44 },  // Medical details
+      { wch: 22 },  // Guardian notified
     ];
   } else {
     worksheet['!merges'] = [
@@ -1054,13 +1047,14 @@ export function createOfficialWorksheet(roster: OfficialClassRoster): XLSX.WorkS
       } else {
         // Data Rows
         const isCenterCol = isSick
-          ? [0, 1, 6, 7, 8, 9, 10, 11].includes(c)
+          ? [0, 1, 6, 7, 8, 9, 10, 13].includes(c)
           : [0, 1, 6, 7, 8, 9].includes(c);
         cell.s = {
           font: { name: 'Khmer OS Battambang', sz: 11 },
           alignment: {
             horizontal: isCenterCol ? 'center' : 'left',
             vertical: 'center',
+            wrapText: isSick && (c === 11 || c === 12),
           },
           border: borderThin,
         };
@@ -1079,7 +1073,7 @@ export function buildOfficialRosterCsv(rosters: OfficialClassRoster[]): string {
       row
         .map((cell) => {
           if (cell === null || cell === undefined) return '';
-          const str = String(cell);
+          const str = String(safeCell(cell));
           if (str.includes(',') || str.includes('\n') || str.includes('"')) {
             return `"${str.replace(/"/g, '""')}"`;
           }
@@ -1288,8 +1282,8 @@ export function prepareOfficialSickRosters(
   const allStudents = db.list('students').filter((s) => !s.deleted);
   const studentMap = new Map(allStudents.map((s) => [s.id, s]));
 
-  const sickReports = db
-    .list('sickReports')
+  const sickReports = db.repos.sickReports
+    .all()
     .filter((r) => {
       if (r.deleted) return false;
       if (filters?.startDate && r.endDate < filters.startDate) return false;
@@ -1353,18 +1347,9 @@ export function prepareOfficialSickRosters(
       const latin = splitEnglishName(student.englishName);
       const dob = parseKhmerDob(student.dateOfBirth);
 
-      const statusText =
-        report.approvalStatus === 'APPROVED'
-          ? 'បានអនុម័ត'
-          : report.approvalStatus === 'PENDING'
-            ? 'រង់ចាំ'
-            : report.approvalStatus === 'REJECTED'
-              ? 'បដិសេធ'
-              : 'Approved';
-
       const startFmt = formatDate(report.startDate, 'en');
       const endFmt = formatDate(report.endDate, 'en');
-      const sickDuration = `ឈឺ: ${startFmt} ដល់ ${endFmt}`;
+      const sickDuration = report.startDate === report.endDate ? startFmt : `${startFmt} – ${endFmt}`;
 
       return {
         no: idx + 1,
@@ -1378,8 +1363,10 @@ export function prepareOfficialSickRosters(
         dobMonth: dob.month,
         dobYear: dob.year,
         sickDuration,
-        statusText,
-        remarks: report.reason || '',
+        absenceReason: report.reason,
+        medicalDetails: report.restrictedNotes,
+        guardianNotified: report.guardianNotified,
+        remarks: '',
       };
     });
 

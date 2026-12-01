@@ -423,21 +423,7 @@ function InviteDialog({
   const [token, setToken] = useState(user?.inviteToken || '');
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
-
-  const isLocalhost =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-
-  const [tunnelUrl, setTunnelUrl] = useState(() => {
-    if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem('sms.share.tunnel_url') || 'https://p9ljwsdx-1422.asse.devtunnels.ms';
-    }
-    return 'https://p9ljwsdx-1422.asse.devtunnels.ms';
-  });
-  const [useTunnel, setUseTunnel] = useState(() => isLocalhost);
-
-  const activeOrigin = useTunnel && tunnelUrl.trim() ? tunnelUrl.trim() : undefined;
-  const inviteUrl = buildInviteUrl(token, activeOrigin);
+  const inviteUrl = buildInviteUrl(token);
 
   useEffect(() => {
     if (!user) return;
@@ -517,37 +503,6 @@ function InviteDialog({
         </div>
 
         {/* Remote sharing helper */}
-        {isLocalhost ? (
-          <div className="space-y-1.5 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-foreground">Sharing with a remote friend?</span>
-              <button
-                type="button"
-                onClick={() => setUseTunnel(!useTunnel)}
-                className="text-primary hover:underline font-medium text-[11px]"
-              >
-                {useTunnel ? 'Using Dev Tunnel URL' : 'Use Localhost URL'}
-              </button>
-            </div>
-            {useTunnel ? (
-              <div className="space-y-1 pt-1">
-                <Input
-                  value={tunnelUrl}
-                  onChange={(e) => {
-                    setTunnelUrl(e.target.value);
-                    localStorage.setItem('sms.share.tunnel_url', e.target.value.trim());
-                  }}
-                  placeholder="https://your-tunnel.devtunnels.ms"
-                  className="h-8 text-xs font-mono bg-background"
-                />
-                <p className="text-[10.5px] text-muted-foreground">
-                  Your link uses this public tunnel URL so your friend can access it over the internet.
-                </p>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
         {/* Invite URL */}
         <div className="space-y-1.5">
           <Label className="text-xs">Invitation Link (Valid for 30 days)</Label>

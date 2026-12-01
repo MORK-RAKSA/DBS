@@ -1,3 +1,4 @@
+import { DashboardCalendar } from '@/modules/calendars/dashboard-calendar';
 import { scheduleSpan } from '@/lib/schedule-span';
 import { gradeLabel } from '@/lib/school-labels';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -21,16 +22,12 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
-  Cloud,
-  CloudOff,
   FileBarChart,
   GraduationCap,
-  RefreshCw,
   TriangleAlert,
   UserPlus,
   Users,
 } from 'lucide-react';
-import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/primitives';
 import { Input } from '@/components/ui/input';
@@ -52,8 +49,7 @@ import {
 } from '@/hooks/use-data';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useAppStore } from '@/stores/app-store';
-import { cambodiaToday, formatDate, formatDateTime, isoWeekday } from '@/lib/date';
-import { syncNow } from '@/services/runtime';
+import { cambodiaToday, formatDate, isoWeekday } from '@/lib/date';
 import { cn } from '@/lib/utils';
 
 const chartTooltip = {
@@ -108,11 +104,6 @@ export function DashboardPage() {
   const { actor, can, canAny } = usePermissions();
   const year = useSelectedAcademicYear();
   const school = useAppStore((state) => state.school);
-  const online = useAppStore((state) => state.online);
-  const syncing = useAppStore((state) => state.syncing);
-  const syncState = useAppStore((state) => state.syncState);
-  const driveKind = useAppStore((state) => state.driveKind);
-  const conflicts = useAppStore((state) => state.conflicts);
   const allClasses = useClassesForYear(year?.id);
   const enrollments = useCollection('studentEnrollments');
   const attendance = useCollection('attendance');
@@ -214,29 +205,17 @@ export function DashboardPage() {
           },
         ]
       : []),
-    ...(can('SYNC_MANAGE') && conflicts.length
-      ? [
-          {
-            title: tr('conflictTask'),
-            hint: tr('conflictTaskHint', { count: conflicts.length }),
-            to: '/sync',
-            count: conflicts.length,
-          },
-        ]
-      : []),
   ];
-  const calendar = events
-    .filter(
-      (event) =>
-        event.endDate >= date &&
-        ((!event.classIds.length && !event.gradeNumbers.length) ||
-          scope.some(
-            (item) =>
-              event.classIds.includes(item.id) || event.gradeNumbers.includes(item.gradeNumber),
-          )),
-    )
-    .sort((a, b) => a.startDate.localeCompare(b.startDate))
-    .slice(0, 4);
+  const calendarEvents = events.filter(
+    (event) =>
+      (!event.classIds.length && !event.gradeNumbers.length) ||
+      scope.some((item) => event.classIds.includes(item.id) || event.gradeNumbers.includes(item.gradeNumber)),
+  );
+  const calendarPanel = can('CALENDAR_VIEW') ? (
+    <Panel title={tr('calendarTitle')} subtitle={t('calendar.khmerLunarHint')} to="/calendar">
+      <DashboardCalendar events={calendarEvents} school={school} />
+    </Panel>
+  ) : null;
   const lessons = schedule
     .filter(
       (item) =>
@@ -259,25 +238,233 @@ export function DashboardPage() {
   const classLabel = (item: { gradeNumber: number; label: string }) =>
     `${gradeLabel(item.gradeNumber)} · ${item.label}`;
   const canAttendance = can('ATTENDANCE_VIEW');
+  const hasNoAssignedClasses = isTeacher && classes.length === 0;
+  const canSeeOverview = canAny(['STUDENT_VIEW', 'ATTENDANCE_VIEW', 'SCHEDULE_VIEW', 'CALENDAR_VIEW']);
   const title = tr(
     isTeacher ? 'teacherTitle' : actor?.role === 'ADMIN' ? 'adminTitle' : 'staffTitle',
   );
 
   if (!year)
     return (
-      <EmptyState
-        icon={<GraduationCap className="size-6" />}
-        title={title}
-        description={tr('noYear')}
-        action={
-          can('ACADEMIC_YEAR_MANAGE') ? (
-            <Button asChild>
-              <Link to="/academic-years">{t('years.add')}</Link>
-            </Button>
-          ) : undefined
-        }
-      />
+      <div className="@container/dashboard">
+        <div className={cn('grid items-start gap-6', calendarPanel && '@min-[56rem]/dashboard:grid-cols-2')}>
+          <EmptyState
+            icon={<GraduationCap className="size-6" />}
+            title={title}
+            description={tr('noYear')}
+            action={
+              can('ACADEMIC_YEAR_MANAGE') ? (
+                <Button asChild>
+                  <Link to="/academic-years">{t('years.add')}</Link>
+                </Button>
+              ) : undefined
+            }
+          />
+          {calendarPanel}
+        </div>
+      </div>
     );
+
+  const attentionPanel = !hasNoAssignedClasses && canSeeOverview ? (
+    <section
+      className="@container/attention overflow-hidden rounded-2xl border bg-card"
+      aria-labelledby="dashboard-attention"
+    >
+      <div className="flex items-center gap-3 border-b px-5 py-4">
+        <span
+          className={cn(
+            'flex size-9 items-center justify-center rounded-xl',
+            tasks.length ? 'bg-orange/10 text-orange' : 'bg-success/10 text-success',
+          )}
+        >
+          {tasks.length ? (
+            <TriangleAlert className="size-4" />
+          ) : (
+            <CheckCircle2 className="size-4" />
+          )}
+        </span>
+        <div>
+          <h2 id="dashboard-attention" className="text-sm font-semibold">
+            {tr('attention')}
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">{tr('attentionHint')}</p>
+        </div>
+      </div>
+      {tasks.length ? (
+        <div className="grid @min-[48rem]/attention:grid-cols-3">
+          {tasks.map((task) => (
+            <Link
+              key={task.to}
+              to={task.to === '/attendance' ? registerUrl() : task.to}
+              className="flex items-center gap-3 border-t p-5 transition-colors first:border-t-0 hover:bg-muted/50 @min-[48rem]/attention:border-l @min-[48rem]/attention:border-t-0 @min-[48rem]/attention:first:border-l-0"
+            >
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-orange/10 text-sm font-semibold text-orange">
+                {fmt(task.count)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{task.title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {task.hint}
+                </p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <div className="px-5 py-4">
+          <p className="text-sm font-medium">{tr('caughtUp')}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{tr('caughtUpHint')}</p>
+        </div>
+      )}
+    </section>
+  ) : null;
+
+  const showAttendance = !hasNoAssignedClasses && canSeeOverview && canAttendance;
+  const attendanceStatusPanel = showAttendance ? (
+    <Panel
+      title={tr('statusTitle')}
+      subtitle={tr('statusHint')}
+      className={calendarPanel ? undefined : 'xl:col-span-1'}
+    >
+      {summary.expected ? (
+        <div
+          className="relative mx-auto h-48 w-full max-w-64"
+          role="img"
+          aria-label={states.map((item) => `${item.name}: ${item.value}`).join(', ')}
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={states.filter((item) => item.value > 0)}
+                dataKey="value"
+                nameKey="name"
+                innerRadius={62}
+                outerRadius={84}
+                paddingAngle={2}
+                stroke="var(--card)"
+                isAnimationActive={false}
+              >
+                {states
+                  .filter((item) => item.value > 0)
+                  .map((item) => (
+                    <Cell key={item.key} fill={item.color} />
+                  ))}
+              </Pie>
+              <Tooltip
+                contentStyle={chartTooltip}
+                itemStyle={{ color: 'var(--foreground)' }}
+                labelStyle={{ color: 'var(--foreground)' }}
+                formatter={(value) => fmt(Number(value))}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-2xl font-semibold tabular-nums">
+              {`${fmt(Math.round((summary.recorded / summary.expected) * 100))}%`}
+            </span>
+            <span className="max-w-28 text-center text-[11px] text-muted-foreground">
+              {tr('recorded')}
+            </span>
+          </div>
+        </div>
+      ) : null}
+      <p className="mb-3 text-center text-xs text-muted-foreground">
+        {tr('coverage', {
+          recorded: fmt(summary.recorded),
+          expected: fmt(summary.expected),
+        })}
+      </p>
+      <ul className="space-y-2.5">
+        {states.map((item) => (
+          <li key={item.key} className="flex items-center gap-2 text-sm">
+            <span
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: item.color }}
+            />
+            <span className="flex-1 text-muted-foreground">{item.name}</span>
+            <span className="font-medium tabular-nums">{fmt(item.value)}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>  ) : null;
+  const classRegisterPanel = showAttendance ? (
+    <Panel
+      title={tr('classesTitle')}
+      subtitle={tr('classesHint')}
+      className={calendarPanel ? undefined : 'xl:col-span-2'}
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-left text-sm">
+          <thead>
+            <tr className="border-b text-xs text-muted-foreground">
+              {['className', 'students', 'progress', 'action'].map((key) => (
+                <th key={key} scope="col" className="px-3 pb-3 font-medium">
+                  {tr(key)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {summary.classes.map((item) => (
+              <tr
+                key={item.schoolClass.id}
+                className="border-b border-border/50 last:border-0"
+              >
+                <th scope="row" className="px-3 py-4 font-medium">
+                  {classLabel(item.schoolClass)}
+                </th>
+                <td className="px-3 py-4 tabular-nums">{fmt(item.total)}</td>
+                <td className="px-3 py-4">
+                  <Badge
+                    variant={
+                      !item.schoolDay || !item.total
+                        ? 'muted'
+                        : item.complete
+                          ? 'success'
+                          : item.done
+                            ? 'info'
+                            : 'warning'
+                    }
+                  >
+                    {tr(
+                      !item.schoolDay
+                        ? 'notDue'
+                        : !item.total
+                          ? 'noStudents'
+                          : item.complete
+                            ? 'complete'
+                            : item.done
+                              ? 'inProgress'
+                              : 'notStarted',
+                    )}
+                  </Badge>
+                  {item.schoolDay && item.total > 0 ? (
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      {tr('classCoverage', {
+                        done: fmt(item.done),
+                        total: fmt(item.total),
+                      })}
+                    </p>
+                  ) : null}
+                </td>
+                <td className="px-3 py-4">
+                  <Button variant="ghost" size="sm" asChild>
+                    <Link to={registerUrl(item.schoolClass.id)}>
+                      {tr('openRegister')}
+                      <ArrowRight className="size-3.5" />
+                    </Link>
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {scope.length === 0 ? (
+          <EmptyState title={tr('noClasses')} description={tr('noClassesHint')} />
+        ) : null}
+      </div>
+    </Panel>  ) : null;
 
   return (
     <div className="space-y-6 pb-6">
@@ -331,220 +518,191 @@ export function DashboardPage() {
         </div>
       </header>
 
-      <section
-        className="rounded-2xl border bg-card p-4 sm:p-5"
-        aria-labelledby="dashboard-filters"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 id="dashboard-filters" className="text-sm font-semibold">
-              {tr('scope')}
-            </h2>
-            {/* <p className="mt-1 text-xs text-muted-foreground">{tr('scopeHint')}</p> */}
-          </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setDate(today);
-              setGradeFilter('ALL');
-              setClassFilter('ALL');
-              setSessionFilter('');
-            }}
-          >
-            {tr('reset')}
-          </Button>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="space-y-1.5">
-            <label htmlFor="dashboard-date" className="text-xs font-medium text-muted-foreground">
-              {tr('date')}
-            </label>
-            <Input
-              id="dashboard-date"
-              type="date"
-              max={today}
-              value={date}
-              onChange={(event) => {
-                if (/^\d{4}-\d{2}-\d{2}$/.test(event.target.value) && event.target.value <= today)
-                  setDate(event.target.value);
-              }}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label id="dashboard-grade" className="text-xs font-medium text-muted-foreground">
-              {tr('grade')}
-            </label>
-            <Select
-              value={grade}
-              onValueChange={(value) => {
-                setGradeFilter(value);
-                setClassFilter('ALL');
-              }}
+      <div className="@container/dashboard">
+        <div className={cn('grid items-start gap-6', calendarPanel && '@min-[56rem]/dashboard:grid-cols-2')}>
+          <div className="@container/overview min-w-0 space-y-4">
+            <section
+              className="rounded-2xl border bg-card p-4 sm:p-5"
+              aria-labelledby="dashboard-filters"
             >
-              <SelectTrigger aria-labelledby="dashboard-grade" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">{tr('allGrades')}</SelectItem>
-                {grades.map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    {gradeLabel(value)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <label id="dashboard-class" className="text-xs font-medium text-muted-foreground">
-              {tr('class')}
-            </label>
-            <Select value={selectedClass} onValueChange={setClassFilter}>
-              <SelectTrigger aria-labelledby="dashboard-class" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {actor?.role === 'ADMIN' || isTeacher ? (
-                  <SelectItem value="ALL">{tr(isTeacher ? 'myClasses' : 'allClasses')}</SelectItem>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 id="dashboard-filters" className="text-sm font-semibold">
+                    {tr('scope')}
+                  </h2>
+                  {/* <p className="mt-1 text-xs text-muted-foreground">{tr('scopeHint')}</p> */}
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setDate(today);
+                    setGradeFilter('ALL');
+                    setClassFilter('ALL');
+                    setSessionFilter('');
+                  }}
+                >
+                  {tr('reset')}
+                </Button>
+              </div>
+              <div className="grid gap-3 @min-[24rem]/overview:grid-cols-2 @min-[56rem]/overview:grid-cols-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="dashboard-date" className="text-xs font-medium text-muted-foreground">
+                    {tr('date')}
+                  </label>
+                  <Input
+                    id="dashboard-date"
+                    type="date"
+                    max={today}
+                    value={date}
+                    onChange={(event) => {
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(event.target.value) && event.target.value <= today)
+                        setDate(event.target.value);
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label id="dashboard-grade" className="text-xs font-medium text-muted-foreground">
+                    {tr('grade')}
+                  </label>
+                  <Select
+                    value={grade}
+                    onValueChange={(value) => {
+                      setGradeFilter(value);
+                      setClassFilter('ALL');
+                    }}
+                  >
+                    <SelectTrigger aria-labelledby="dashboard-grade" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">{tr('allGrades')}</SelectItem>
+                      {grades.map((value) => (
+                        <SelectItem key={value} value={String(value)}>
+                          {gradeLabel(value)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <label id="dashboard-class" className="text-xs font-medium text-muted-foreground">
+                    {tr('class')}
+                  </label>
+                  <Select value={selectedClass} onValueChange={setClassFilter}>
+                    <SelectTrigger aria-labelledby="dashboard-class" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {actor?.role === 'ADMIN' || isTeacher ? (
+                        <SelectItem value="ALL">{tr(isTeacher ? 'myClasses' : 'allClasses')}</SelectItem>
+                      ) : null}
+                      {gradeClasses.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {classLabel(item)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {canAttendance ? (
+                  <div className="space-y-1.5">
+                    <label id="dashboard-session" className="text-xs font-medium text-muted-foreground">
+                      {tr('session')}
+                    </label>
+                    <Select value={sessionId} onValueChange={setSessionFilter}>
+                      <SelectTrigger aria-labelledby="dashboard-session" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {sessions.length ? (
+                          sessions.map((item) => (
+                            <SelectItem key={item.id} value={item.id}>
+                              {language === 'km' ? item.nameKm : item.nameEn} · {item.startTime}–
+                              {item.endTime}
+                            </SelectItem>
+                          ))
+                        ) : (
+                          <SelectItem value="morning">{t('attendance.morning')}</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 ) : null}
-                {gradeClasses.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {classLabel(item)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">
+                {formatDate(date, language)} · {tr('selectedScope', { count: scope.length })}
+                {canAttendance ? ` · ${tr('registerNote')}` : ''}
+              </p>
+            </section>
+            {hasNoAssignedClasses ? (
+              <EmptyState
+                icon={<BookOpen className="size-6" />}
+                title={tr('noAssigned')}
+                description={tr('noAssignedHint')}
+              />
+            ) : !canSeeOverview ? (
+              <EmptyState title={tr('noPermission')} />
+            ) : can('STUDENT_VIEW') || canAttendance ? (
+              <section
+                className={cn(
+                  'grid gap-4 @min-[24rem]/overview:grid-cols-2',
+                  !calendarPanel && '@min-[56rem]/overview:grid-cols-4',
+                )}
+                aria-label={title}
+              >
+                {can('STUDENT_VIEW') ? (
+                  <Metric
+                    label={tr('roster')}
+                    value={fmt(summary.enrolled)}
+                    hint={tr('rosterHint')}
+                    icon={<Users className="size-4" />}
+                  />
+                ) : null}
+                {canAttendance ? (
+                  <>
+                    <Metric
+                      label={tr('present')}
+                      value={summary.expected ? fmt(summary.present + summary.late) : '—'}
+                      hint={tr('presentHint')}
+                      tone="green"
+                      icon={<CheckCircle2 className="size-4" />}
+                    />
+                    <Metric
+                      label={tr('away')}
+                      value={
+                        summary.expected ? fmt(summary.absent + summary.sick + summary.excused) : '—'
+                      }
+                      hint={tr('awayHint')}
+                      tone="orange"
+                      icon={<Users className="size-4" />}
+                    />
+                    <Metric
+                      label={tr('missing')}
+                      value={summary.expected ? fmt(summary.missing) : '—'}
+                      hint={tr('missingHint')}
+                      tone="slate"
+                      icon={<ClipboardCheck className="size-4" />}
+                    />
+                  </>
+                ) : null}
+              </section>
+            ) : null}
+            {calendarPanel ? attendanceStatusPanel : null}
           </div>
-          {canAttendance ? (
-            <div className="space-y-1.5">
-              <label id="dashboard-session" className="text-xs font-medium text-muted-foreground">
-                {tr('session')}
-              </label>
-              <Select value={sessionId} onValueChange={setSessionFilter}>
-                <SelectTrigger aria-labelledby="dashboard-session" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sessions.length ? (
-                    sessions.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {language === 'km' ? item.nameKm : item.nameEn} · {item.startTime}–
-                        {item.endTime}
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <SelectItem value="morning">{t('attendance.morning')}</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+          {calendarPanel ? (
+            <div className="min-w-0 space-y-4">
+              {calendarPanel}
+              {attentionPanel}
+              {classRegisterPanel}
             </div>
           ) : null}
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">
-          {formatDate(date, language)} · {tr('selectedScope', { count: scope.length })}
-          {canAttendance ? ` · ${tr('registerNote')}` : ''}
-        </p>
-      </section>
+      </div>
 
-      {isTeacher && classes.length === 0 ? (
-        <EmptyState
-          icon={<BookOpen className="size-6" />}
-          title={tr('noAssigned')}
-          description={tr('noAssignedHint')}
-        />
-      ) : !canAny(['STUDENT_VIEW', 'ATTENDANCE_VIEW', 'SCHEDULE_VIEW', 'CALENDAR_VIEW']) ? (
-        <EmptyState title={tr('noPermission')} />
-      ) : (
+      {!hasNoAssignedClasses && canSeeOverview ? (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label={title}>
-            {can('STUDENT_VIEW') ? (
-              <Metric
-                label={tr('roster')}
-                value={fmt(summary.enrolled)}
-                hint={tr('rosterHint')}
-                icon={<Users className="size-4" />}
-              />
-            ) : null}
-            {canAttendance ? (
-              <>
-                <Metric
-                  label={tr('present')}
-                  value={summary.expected ? fmt(summary.present + summary.late) : '—'}
-                  hint={tr('presentHint')}
-                  tone="green"
-                  icon={<CheckCircle2 className="size-4" />}
-                />
-                <Metric
-                  label={tr('away')}
-                  value={
-                    summary.expected ? fmt(summary.absent + summary.sick + summary.excused) : '—'
-                  }
-                  hint={tr('awayHint')}
-                  tone="orange"
-                  icon={<Users className="size-4" />}
-                />
-                <Metric
-                  label={tr('missing')}
-                  value={summary.expected ? fmt(summary.missing) : '—'}
-                  hint={tr('missingHint')}
-                  tone="slate"
-                  icon={<ClipboardCheck className="size-4" />}
-                />
-              </>
-            ) : null}
-          </section>
-          <section
-            className="overflow-hidden rounded-2xl border bg-card"
-            aria-labelledby="dashboard-attention"
-          >
-            <div className="flex items-center gap-3 border-b px-5 py-4">
-              <span
-                className={cn(
-                  'flex size-9 items-center justify-center rounded-xl',
-                  tasks.length ? 'bg-orange/10 text-orange' : 'bg-success/10 text-success',
-                )}
-              >
-                {tasks.length ? (
-                  <TriangleAlert className="size-4" />
-                ) : (
-                  <CheckCircle2 className="size-4" />
-                )}
-              </span>
-              <div>
-                <h2 id="dashboard-attention" className="text-sm font-semibold">
-                  {tr('attention')}
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">{tr('attentionHint')}</p>
-              </div>
-            </div>
-            {tasks.length ? (
-              <div className="grid divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                {tasks.map((task) => (
-                  <Link
-                    key={task.to}
-                    to={task.to === '/attendance' ? registerUrl() : task.to}
-                    className="flex items-center gap-3 p-5 transition-colors hover:bg-muted/50"
-                  >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-orange/10 text-sm font-semibold text-orange">
-                      {fmt(task.count)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{task.title}</p>
-                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {task.hint}
-                      </p>
-                    </div>
-                    <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className="px-5 py-4">
-                <p className="text-sm font-medium">{tr('caughtUp')}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{tr('caughtUpHint')}</p>
-              </div>
-            )}
-          </section>
+          {!calendarPanel ? attentionPanel : null}
           {canAttendance && summary.expected === 0 ? (
             <div className="flex gap-3 rounded-xl border border-info/25 bg-info/5 p-4">
               <CalendarDays className="mt-0.5 size-5 shrink-0 text-info" />
@@ -555,151 +713,10 @@ export function DashboardPage() {
             </div>
           ) : null}
 
-          {canAttendance ? (
+          {!calendarPanel && attendanceStatusPanel ? (
             <div className="grid gap-4 xl:grid-cols-3">
-              <Panel
-                title={tr('statusTitle')}
-                subtitle={tr('statusHint')}
-                className="xl:col-span-1"
-              >
-                {summary.expected ? (
-                  <div
-                    className="relative mx-auto h-48 w-full max-w-64"
-                    role="img"
-                    aria-label={states.map((item) => `${item.name}: ${item.value}`).join(', ')}
-                  >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={states.filter((item) => item.value > 0)}
-                          dataKey="value"
-                          nameKey="name"
-                          innerRadius={62}
-                          outerRadius={84}
-                          paddingAngle={2}
-                          stroke="var(--card)"
-                          isAnimationActive={false}
-                        >
-                          {states
-                            .filter((item) => item.value > 0)
-                            .map((item) => (
-                              <Cell key={item.key} fill={item.color} />
-                            ))}
-                        </Pie>
-                        <Tooltip
-                          contentStyle={chartTooltip}
-                          itemStyle={{ color: 'var(--foreground)' }}
-                          labelStyle={{ color: 'var(--foreground)' }}
-                          formatter={(value) => fmt(Number(value))}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="text-2xl font-semibold tabular-nums">
-                        {`${fmt(Math.round((summary.recorded / summary.expected) * 100))}%`}
-                      </span>
-                      <span className="max-w-28 text-center text-[11px] text-muted-foreground">
-                        {tr('recorded')}
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-                <p className="mb-3 text-center text-xs text-muted-foreground">
-                  {tr('coverage', {
-                    recorded: fmt(summary.recorded),
-                    expected: fmt(summary.expected),
-                  })}
-                </p>
-                <ul className="space-y-2.5">
-                  {states.map((item) => (
-                    <li key={item.key} className="flex items-center gap-2 text-sm">
-                      <span
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="flex-1 text-muted-foreground">{item.name}</span>
-                      <span className="font-medium tabular-nums">{fmt(item.value)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-
-              <Panel
-                title={tr('classesTitle')}
-                subtitle={tr('classesHint')}
-                className="xl:col-span-2"
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-left text-sm">
-                    <thead>
-                      <tr className="border-b text-xs text-muted-foreground">
-                        {['className', 'students', 'progress', 'action'].map((key) => (
-                          <th key={key} scope="col" className="px-3 pb-3 font-medium">
-                            {tr(key)}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {summary.classes.map((item) => (
-                        <tr
-                          key={item.schoolClass.id}
-                          className="border-b border-border/50 last:border-0"
-                        >
-                          <th scope="row" className="px-3 py-4 font-medium">
-                            {classLabel(item.schoolClass)}
-                          </th>
-                          <td className="px-3 py-4 tabular-nums">{fmt(item.total)}</td>
-                          <td className="px-3 py-4">
-                            <Badge
-                              variant={
-                                !item.schoolDay || !item.total
-                                  ? 'muted'
-                                  : item.complete
-                                    ? 'success'
-                                    : item.done
-                                      ? 'info'
-                                      : 'warning'
-                              }
-                            >
-                              {tr(
-                                !item.schoolDay
-                                  ? 'notDue'
-                                  : !item.total
-                                    ? 'noStudents'
-                                    : item.complete
-                                      ? 'complete'
-                                      : item.done
-                                        ? 'inProgress'
-                                        : 'notStarted',
-                              )}
-                            </Badge>
-                            {item.schoolDay && item.total > 0 ? (
-                              <p className="mt-1.5 text-xs text-muted-foreground">
-                                {tr('classCoverage', {
-                                  done: fmt(item.done),
-                                  total: fmt(item.total),
-                                })}
-                              </p>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-4">
-                            <Button variant="ghost" size="sm" asChild>
-                              <Link to={registerUrl(item.schoolClass.id)}>
-                                {tr('openRegister')}
-                                <ArrowRight className="size-3.5" />
-                              </Link>
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {scope.length === 0 ? (
-                    <EmptyState title={tr('noClasses')} description={tr('noClassesHint')} />
-                  ) : null}
-                </div>
-              </Panel>
+              {attendanceStatusPanel}
+              {classRegisterPanel}
             </div>
           ) : null}
 
@@ -815,72 +832,9 @@ export function DashboardPage() {
                 </div>
               </Panel>
             ) : null}
-            {can('CALENDAR_VIEW') ? (
-              <Panel title={tr('calendarTitle')} subtitle={tr('calendarHint')} to="/calendar">
-                <div className="space-y-3">
-                  {calendar.length ? (
-                    calendar.map((event) => (
-                      <Link
-                        to="/calendar"
-                        key={event.id}
-                        className="flex items-start gap-3 rounded-xl border border-border/60 p-4 transition-colors hover:bg-muted/50"
-                      >
-                        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                          <CalendarDays className="size-5" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium">
-                            {language === 'km' ? event.titleKm : event.titleEn || event.titleKm}
-                          </p>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {formatDate(event.startDate, language)}
-                            {event.endDate !== event.startDate
-                              ? ` – ${formatDate(event.endDate, language)}`
-                              : ''}
-                          </p>
-                        </div>
-                      </Link>
-                    ))
-                  ) : (
-                    <EmptyState icon={<CalendarDays className="size-6" />} title={tr('noEvents')} />
-                  )}
-                </div>
-              </Panel>
-            ) : null}
           </div>
         </>
-      )}
-      <footer className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-card/60 px-4 py-3 text-xs text-muted-foreground">
-        <div className="flex items-center gap-2">
-          {online ? <Cloud className="size-4" /> : <CloudOff className="size-4" />}
-          <span>{tr(!online ? 'offline' : driveKind === 'google' ? 'cloud' : 'local')}</span>
-          {can('SYNC_VIEW') ? (
-            <span>
-              ·{' '}
-              {syncState.lastSyncAt
-                ? tr('lastSync', { time: formatDateTime(syncState.lastSyncAt, language) })
-                : tr('neverSync')}
-              {syncState.pendingCount
-                ? ` · ${tr('pending', { count: syncState.pendingCount })}`
-                : ''}
-            </span>
-          ) : null}
-        </div>
-        {can('SYNC_MANAGE') && driveKind === 'google' ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!online}
-            loading={syncing}
-            onClick={() => {
-              void syncNow().catch(() => toast.error(tr('syncFailed')));
-            }}
-          >
-            <RefreshCw className="size-3.5" />
-            {tr(syncing ? 'syncing' : 'syncNow')}
-          </Button>
-        ) : null}
-      </footer>
+      ) : null}
     </div>
   );
 }

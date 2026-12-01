@@ -10,7 +10,6 @@ import {
   CalendarDays,
   ChevronDown,
   ClipboardCheck,
-  Cloud,
   DoorOpen,
   FileBarChart,
   GraduationCap,
@@ -127,7 +126,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     labelKey: 'nav.system',
     items: [
-      { to: '/sync', labelKey: 'nav.sync', icon: Cloud, permission: 'SYNC_VIEW' },
       { to: '/audit', labelKey: 'nav.audit', icon: ScrollText, permission: 'AUDIT_VIEW' },
       {
         to: '/settings',

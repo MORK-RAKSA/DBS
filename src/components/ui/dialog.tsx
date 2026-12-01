@@ -13,25 +13,27 @@ const DialogClose = DialogPrimitive.Close;
 
 const DialogContent = React.forwardRef<
   React.ComponentRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { wide?: boolean }
->(({ className, children, wide, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { wide?: boolean; showCloseButton?: boolean }
+>(({ className, children, wide, showCloseButton = true, ...props }, ref) => (
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="overlay-motion fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px]" />
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'dialog-motion relative max-h-[92vh] w-full overflow-y-auto rounded-2xl border border-primary/10 bg-card p-6 shadow-popover scrollbar-thin',
+          'dialog-motion relative max-h-[calc(92dvh/var(--app-zoom,1))] w-full overflow-y-auto rounded-2xl border border-primary/10 bg-card p-6 shadow-popover scrollbar-thin',
           wide ? 'max-w-4xl' : 'max-w-xl',
           className,
         )}
         {...props}
       >
         <DialogLayerContext.Provider value={true}>{children}</DialogLayerContext.Provider>
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
-          <X className="size-4" />
-          <span className="sr-only">Close</span>
-        </DialogPrimitive.Close>
+        {showCloseButton ? (
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
+            <X className="size-4" />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+        ) : null}
       </DialogPrimitive.Content>
     </div>
   </DialogPrimitive.Portal>

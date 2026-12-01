@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   FileSpreadsheet,
   FileDown,
-  UploadCloud,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -24,7 +23,6 @@ import {
   prepareOfficialSickRosters,
   exportOfficialRosterXlsx,
   exportOfficialRosterCsv,
-  saveExportToDrive,
   buildExportFileName,
 } from '@/services/exports/export';
 import { toast } from '@/lib/toast';
@@ -40,7 +38,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Badge, Checkbox } from '@/components/ui/primitives';
-import { Field, FormGrid } from '@/components/forms/field';
+import { Field } from '@/components/forms/field';
 import { FileUpload } from '@/components/files/file-upload';
 import {
   Select,
@@ -172,7 +170,7 @@ export function SickReportsPage() {
     rangeEnd,
   ]);
 
-  async function handleExport(format: 'xlsx' | 'csv' | 'drive') {
+  async function handleExport(format: 'xlsx' | 'csv') {
     setExporting(true);
     try {
       const db = getDb();
@@ -216,15 +214,6 @@ export function SickReportsPage() {
       } else if (format === 'xlsx') {
         exportOfficialRosterXlsx(rosters, fileName);
         toast.success(t('reports.exported'));
-      } else if (format === 'drive') {
-        const res = exportOfficialRosterXlsx(rosters, fileName, { autoDownload: false });
-        await saveExportToDrive(
-          'attachments',
-          res.fileName,
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          res.uint8Array,
-        );
-        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
       }
     } catch (error) {
       toast.error(errorMessage(error));
@@ -310,7 +299,8 @@ export function SickReportsPage() {
             <div className="text-xs">
               <div className="flex items-center gap-1.5">
                 <span className="font-medium text-foreground">
-                  {formatDate(row.original.startDate, language)} – {formatDate(row.original.endDate, language)}
+                  {formatDate(row.original.startDate, language)}
+                  {row.original.endDate !== row.original.startDate ? ` – ${formatDate(row.original.endDate, language)}` : ''}
                 </span>
                 {isCurrent ? (
                   <Badge variant="warning" className="text-[10px] px-1.5 py-0 font-medium">
@@ -413,10 +403,6 @@ export function SickReportsPage() {
                 <DropdownMenuItem onClick={() => void handleExport('csv')}>
                   <FileDown className="size-4" />
                   {t('reports.exportOfficialSickCsv', 'បញ្ជីសិស្សឈឺផ្លូវការ (.csv)')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void handleExport('drive')}>
-                  <UploadCloud className="size-4" />
-                  {t('sync.saveToDrive', 'រក្សាទុកក្នុង Google Drive')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -638,7 +624,8 @@ export function SickReportsPage() {
                 {studentMap.get(deleteTarget.studentId)?.khmerName} ({studentMap.get(deleteTarget.studentId)?.studentCode})
               </p>
               <p className="text-muted-foreground">
-                {formatDate(deleteTarget.startDate, language)} – {formatDate(deleteTarget.endDate, language)}
+                {formatDate(deleteTarget.startDate, language)}
+                {deleteTarget.endDate !== deleteTarget.startDate ? ` – ${formatDate(deleteTarget.endDate, language)}` : ''}
               </p>
               <p className="text-muted-foreground italic">{deleteTarget.reason}</p>
             </div>
@@ -678,8 +665,6 @@ function SickForm({
   const [filterClassId, setFilterClassId] = useState<string>('ALL');
 
   const [studentId, setStudentId] = useState(report?.studentId ?? '');
-  const [startDate, setStartDate] = useState(report?.startDate ?? cambodiaToday());
-  const [endDate, setEndDate] = useState(report?.endDate ?? cambodiaToday());
   const [reason, setReason] = useState(report?.reason ?? '');
   const [restrictedNotes, setRestrictedNotes] = useState(report?.restrictedNotes ?? '');
   const [guardianNotified, setGuardianNotified] = useState(report?.guardianNotified ?? false);
@@ -765,10 +750,11 @@ function SickForm({
     setError(null);
     try {
       const db = getDb();
+      const today = cambodiaToday();
       const payload = {
         studentId,
-        startDate,
-        endDate,
+        startDate: report?.startDate ?? today,
+        endDate: report?.endDate ?? today,
         reason,
         restrictedNotes,
         guardianNotified,
@@ -961,24 +947,18 @@ function SickForm({
           </div>
         ) : null}
 
-        {/* Date Pickers */}
-        <FormGrid>
-          <Field label={t('sick.startDate')} required>
-            <DatePicker value={startDate} onChange={setStartDate} required />
-          </Field>
-          <Field label={t('sick.endDate')} required>
-            <DatePicker value={endDate} onChange={setEndDate} min={startDate} required />
-          </Field>
-          <div className="flex items-center sm:col-span-2 pt-1">
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <Checkbox
-                checked={guardianNotified}
-                onCheckedChange={(checked) => setGuardianNotified(checked === true)}
-              />
-              <span>{t('sick.guardianNotified')}</span>
-            </label>
-          </div>
-        </FormGrid>
+        <p className="text-sm text-muted-foreground">
+          {t('common.date')}{' '}
+          {formatDate(report?.startDate ?? cambodiaToday(), language)}
+          {report && report.endDate !== report.startDate ? ` – ${formatDate(report.endDate, language)}` : ''}
+        </p>
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <Checkbox
+            checked={guardianNotified}
+            onCheckedChange={(checked) => setGuardianNotified(checked === true)}
+          />
+          <span>{t('sick.guardianNotified')}</span>
+        </label>
 
         {/* Reason */}
         <Field label={t('sick.reason')} required>
@@ -1025,7 +1005,7 @@ function SickForm({
         <Button
           onClick={submit}
           loading={busy}
-          disabled={!studentId || !reason.trim() || endDate < startDate}
+          disabled={!studentId || !reason.trim()}
         >
           {t('common.save')}
         </Button>

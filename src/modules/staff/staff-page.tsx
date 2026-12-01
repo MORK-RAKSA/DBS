@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { FileSpreadsheet, Pencil, Plus, UploadCloud } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { DataTable } from '@/components/data/data-table';
@@ -14,7 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { exportStaffXlsx, saveExportToDrive } from '@/services/exports/export';
+import { exportStaffXlsx } from '@/services/exports/export';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Field, FormGrid } from '@/components/forms/field';
@@ -35,17 +35,12 @@ export function StaffPage() {
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
 
-  async function handleExport(target: 'download' | 'drive') {
+  async function handleExport() {
     setExporting(true);
     try {
       const db = getDb();
-      const res = exportStaffXlsx(db, { autoDownload: target === 'download' });
-      if (target === 'drive') {
-        await saveExportToDrive('attachments', res.fileName, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', res.uint8Array);
-        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
-      } else {
-        toast.success(t('reports.exported'));
-      }
+      exportStaffXlsx(db, { autoDownload: true });
+      toast.success(t('reports.exported'));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -114,13 +109,9 @@ export function StaffPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void handleExport('download')}>
+                <DropdownMenuItem onClick={() => void handleExport()}>
                   <FileSpreadsheet className="size-4" />
                   {t('reports.exportXlsx')} (.xlsx)
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void handleExport('drive')}>
-                  <UploadCloud className="size-4" />
-                  Save to Google Drive
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

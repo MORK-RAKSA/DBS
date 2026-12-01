@@ -4,9 +4,7 @@ import type { Role } from './domain';
  * Granular permission catalogue (spec §6.20).
  *
  * These permissions are enforced in the application layer on every mutation
- * and in navigation. They are NOT a server-enforced boundary: a Google account
- * with direct edit access to the Drive folder can bypass them. See
- * docs/SECURITY.md for the documented limitation and mitigation options.
+ * and in navigation.
  */
 export const PERMISSIONS = [
   'NOTIFICATION_VIEW',
@@ -87,8 +85,6 @@ export const PERMISSIONS = [
   'USER_VIEW',
   'USER_MANAGE',
   'PERMISSION_MANAGE',
-  'SYNC_VIEW',
-  'SYNC_MANAGE',
   'BACKUP_MANAGE',
   'AUDIT_VIEW',
   'SETTINGS_MANAGE',
@@ -195,8 +191,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       'USER_VIEW',
       'USER_MANAGE',
       'PERMISSION_MANAGE',
-      'SYNC_VIEW',
-      'SYNC_MANAGE',
       'BACKUP_MANAGE',
       'AUDIT_VIEW',
       'SETTINGS_MANAGE',
@@ -290,8 +284,7 @@ export const PERMISSION_IMPLICATIONS: Partial<Record<Permission, Permission[]>> 
   FILE_RESTRICTED_VIEW: ['FILE_VIEW'],
   USER_MANAGE: ['USER_VIEW'],
   PERMISSION_MANAGE: ['USER_VIEW'],
-  SYNC_MANAGE: ['SYNC_VIEW'],
-  BACKUP_MANAGE: ['SYNC_VIEW', 'SETTINGS_MANAGE'],
+  BACKUP_MANAGE: ['SETTINGS_MANAGE'],
   AUDIT_VIEW: [],
   SETTINGS_MANAGE: [],
 };

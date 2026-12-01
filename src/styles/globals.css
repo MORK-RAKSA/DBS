@@ -532,3 +532,15 @@
   /* Override muted header/break cell backgrounds so the tint stays continuous. */
   background-color: color-mix(in srgb, var(--primary) 6%, transparent) !important;
 }
+
+@media screen {
+  html {
+    zoom: var(--app-zoom, 1);
+  }
+}
+
+/* Radix positions this portal in viewport pixels. Cancel the page zoom on its
+   positioning wrapper so its offsets and available height use the same units. */
+[data-radix-popper-content-wrapper]:has(> [data-application-zoom-picker]) {
+  zoom: calc(1 / var(--app-zoom, 1));
+}

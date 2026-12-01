@@ -16,12 +16,8 @@ import {
   unlockVaultWithRecoveryCode,
 } from '@/services/crypto/vault';
 import { SchoolDatabase } from '@/services/db/database';
-import { initFirestoreRealtimeSync } from '@/services/firebase/firestore';
 import type { Actor } from '@/services/db/repository';
 import { getFileStore, type FileStore } from '@/services/storage';
-import { LocalDriveClient } from '@/services/google-drive/local-drive';
-import { GoogleDriveClient } from '@/services/google-drive/google-client';
-import { DriveError, type DrivePort } from '@/services/google-drive/types';
 import {
   buildAuthorizationUrl,
   consumePkceState,
@@ -29,19 +25,14 @@ import {
   DEFAULT_SCOPES,
   exchangeCode,
   fetchUserInfo,
-  refreshAccessToken,
-  revokeToken,
   type OAuthClientConfig,
 } from '@/services/auth/oauth';
 import {
   clearSession,
   createSession,
   loadSession,
-  loadTokens,
   saveSession,
-  saveTokens,
   type SessionRecord,
-  type StoredToken,
 } from '@/services/auth/session';
 import { readSecrets, setGoogleClientSecret } from '@/services/auth/secrets';
 import { buildEvaluationSession, setupWorkspace, type SetupWorkspaceInput } from '@/services/auth/onboarding';
@@ -54,7 +45,6 @@ import {
   type InvitePayload,
 } from '@/services/auth/passwords';
 import { buildDefaultPeriods, buildStarterSubjects } from '@/services/auth/seed';
-import { SyncEngine } from '@/services/sync/engine';
 import { DEFAULT_STAFF_PERMISSIONS } from '@/types/permissions';
 import type { CollectionName, EntityOf, LanguageCode } from '@/types/domain';
 
@@ -65,23 +55,17 @@ const deviceId =
 interface GlobalRuntimeContext {
   __sms_store?: FileStore;
   __sms_db?: SchoolDatabase;
-  __sms_engine?: SyncEngine;
-  __sms_drive?: DrivePort;
 }
 const gRuntime: GlobalRuntimeContext =
   typeof window !== 'undefined' ? (window as unknown as GlobalRuntimeContext) : {};
 
 let fileStore: FileStore | null = gRuntime.__sms_store ?? null;
 let db: SchoolDatabase | null = gRuntime.__sms_db ?? null;
-let engine: SyncEngine | null = gRuntime.__sms_engine ?? null;
-let drive: DrivePort | null = gRuntime.__sms_drive ?? null;
-let autoSyncTimer: number | null = null;
 let lockTimer: number | null = null;
 let onlineHandler: (() => void) | null = null;
 let bootstrapped = false;
 
 const PENDING_CODE_KEY = 'sms.pending.oauth';
-const OAUTH_PURPOSE_KEY = 'sms.pending.oauth.purpose';
 
 export function getStore(): FileStore {
   if (!fileStore) {
@@ -116,14 +100,6 @@ export function setRuntimeDbForTesting(testDb: SchoolDatabase | null): void {
   }
 }
 
-export function getSyncEngine(): SyncEngine | null {
-  return engine;
-}
-
-export function getDrive(): DrivePort | null {
-  return drive;
-}
-
 function patch(partial: Partial<AppState>): void {
   useAppStore.getState().patch(partial);
 }
@@ -135,8 +111,6 @@ function refreshState(): void {
     dbVersion: state.dbVersion + 1,
     school: db.school(),
     settings: db.settings(),
-    syncState: db.syncState,
-    conflicts: db.conflicts.filter((conflict) => !conflict.resolvedAt),
     actor: db.actor,
   });
 }
@@ -149,10 +123,14 @@ function applyTheme(theme: 'light' | 'dark' | 'system'): void {
   document.documentElement.classList.toggle('dark', dark);
 }
 
+function applyZoom(percent: number): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.setProperty('--app-zoom', String(percent / 100));
+  }
+}
+
 function stopTimers(): void {
-  if (autoSyncTimer !== null) window.clearInterval(autoSyncTimer);
   if (lockTimer !== null) window.clearInterval(lockTimer);
-  autoSyncTimer = null;
   lockTimer = null;
   if (onlineHandler) window.removeEventListener('online', onlineHandler);
   onlineHandler = null;
@@ -162,14 +140,6 @@ function startTimers(): void {
   stopTimers();
   const settings = db?.settings();
   if (!settings) return;
-  const intervalMs = Math.max(30, settings.syncIntervalSeconds) * 1000;
-  if (settings.autoSync) {
-    autoSyncTimer = window.setInterval(() => {
-      if (navigator.onLine && useAppStore.getState().phase === 'ready') {
-        void syncNow({ silent: true });
-      }
-    }, intervalMs);
-  }
   lockTimer = window.setInterval(() => {
     const state = useAppStore.getState();
     if (state.phase !== 'ready') return;
@@ -180,7 +150,6 @@ function startTimers(): void {
   }, 30_000);
   onlineHandler = () => {
     useAppStore.getState().patch({ online: true });
-    void syncNow({ silent: true });
   };
   window.addEventListener('online', onlineHandler);
   window.addEventListener('offline', () => {
@@ -212,6 +181,9 @@ export async function autoInitializeDefaultWorkspace(store: FileStore): Promise<
   await database.init(store);
 
   if (!database.school()) {
+    if (database.diagnostics.length || database.exportSnapshot().length) {
+      throw new Error('The existing school profile could not be opened. Restore the encrypted workspace backup.');
+    }
     database.systemMode = true;
     try {
       const today = cambodiaToday();
@@ -346,8 +318,6 @@ async function hydrate(): Promise<void> {
       dbVersion: state.dbVersion + 1,
       school: db?.school() ?? null,
       settings: db?.settings() ?? null,
-      syncState: db?.syncState ?? state.syncState,
-      conflicts: db?.conflicts.filter((conflict) => !conflict.resolvedAt) ?? [],
     });
   });
 
@@ -355,13 +325,12 @@ async function hydrate(): Promise<void> {
     await autoInitializeDefaultWorkspace(store);
   }
 
-  // Initialize real-time centralized sync across online users
-  initFirestoreRealtimeSync(db);
 
   const settings = db.settings();
   if (settings) {
     await setAppLanguage(settings.language);
     applyTheme(settings.theme);
+    applyZoom(settings.zoomPercent);
   }
   const session = await loadSession(store);
   const state = useAppStore.getState();
@@ -371,8 +340,6 @@ async function hydrate(): Promise<void> {
     session: null,
     school: db.school(),
     settings,
-    syncState: db.syncState,
-    conflicts: db.conflicts.filter((conflict) => !conflict.resolvedAt),
     evaluationAllowed: clientId === '',
     bootMessage: '',
     fatalError: null,
@@ -430,11 +397,9 @@ async function activateSession(session: SessionRecord, options: { silent?: boole
     authError: null,
     dbVersion: useAppStore.getState().dbVersion + 1,
   });
-  configureDrive();
   startTimers();
   refreshState();
   if (!options.silent) toast.success('Signed in');
-  void syncNow({ silent: true });
   return true;
 }
 
@@ -456,30 +421,21 @@ export function lock(): void {
   stopTimers();
   lockVault();
   db = null;
-  engine = null;
-  drive = null;
   delete gRuntime.__sms_db;
-  delete gRuntime.__sms_engine;
-  delete gRuntime.__sms_drive;
   patch({
     phase: 'locked',
     actor: null,
     session: null,
     school: null,
     settings: null,
-    driveKind: 'none',
-    syncing: false,
   });
 }
 
 export async function signOut(): Promise<void> {
   const store = getStore();
   stopTimers();
-  const tokens = await loadTokens(store).catch(() => null);
-  if (tokens?.refreshToken) await revokeToken(tokens.refreshToken).catch(() => undefined);
   await clearSession(store);
   if (db) db.actor = null;
-  patch({ phase: 'signedOut', actor: null, session: null, authError: null, driveKind: 'none' });
 }
 
 /* ----------------------------------------------------------------- setup */
@@ -531,30 +487,11 @@ export function activeGoogleClientId(): string {
 }
 
 /** Where the active client ID comes from, so the UI can explain overrides. */
-export function googleClientIdSource(): 'env' | 'settings' | 'none' {
-  if (envClientId()) return 'env';
-  return db?.school()?.googleClientId?.trim() ? 'settings' : 'none';
-}
-
-/** Save the client secret for the currently active client ID. */
-export async function saveGoogleClientSecret(secret: string): Promise<void> {
-  await setGoogleClientSecret(getStore(), secret, resolveClientId());
-}
-
-export async function googleClientSecretConfigured(): Promise<boolean> {
-  if (envClientSecret()) return true;
-  const secrets = await readSecrets(getStore());
-  return (
-    secrets.googleClientSecret.length > 0 &&
-    (!secrets.googleClientSecretFor || secrets.googleClientSecretFor === resolveClientId())
-  );
-}
-
 async function oauthConfig(): Promise<OAuthClientConfig> {
   const clientId = resolveClientId();
   if (!clientId) {
     throw new Error(
-      'Google OAuth is not configured. Add a client ID in Settings → Cloud sync.',
+      'Google OAuth is not configured. Set VITE_GOOGLE_CLIENT_ID in the local environment.',
     );
   }
   const secrets = await readSecrets(getStore());
@@ -571,7 +508,7 @@ async function oauthConfig(): Promise<OAuthClientConfig> {
 }
 
 
-export async function startGoogleFlow(purpose: 'SIGN_IN' | 'CONNECT_DRIVE'): Promise<void> {
+export async function startGoogleFlow(): Promise<void> {
   const config = await oauthConfig();
   const state = randomToken(24);
   const { url } = await buildAuthorizationUrl(config, state);
@@ -580,11 +517,7 @@ export async function startGoogleFlow(purpose: 'SIGN_IN' | 'CONNECT_DRIVE'): Pro
     // Heal a stale ID saved by an earlier setup so Settings shows the real one.
     await db.repos.school.update(school.id, { googleClientId: config.clientId }).catch(() => undefined);
   }
-  try {
-    sessionStorage.setItem(OAUTH_PURPOSE_KEY, purpose);
-  } catch {
-    /* ignore */
-  }
+  sessionStorage.removeItem('sms.pending.oauth.purpose');
   // Single page and same-window redirection (no popups)
   window.location.assign(url);
 }
@@ -592,47 +525,12 @@ export async function startGoogleFlow(purpose: 'SIGN_IN' | 'CONNECT_DRIVE'): Pro
 async function finishOAuth(
   code: string,
   state: string,
-  purpose: 'SIGN_IN' | 'CONNECT_DRIVE',
 ): Promise<void> {
-  const store = getStore();
+  if (!db) throw new Error('Unlock the workspace before signing in.');
   const config = await oauthConfig();
   const verifier = consumePkceState(state);
   const token = await exchangeCode(config, code, verifier);
-  const stored: StoredToken = {
-    accessToken: token.access_token,
-    refreshToken: token.refresh_token ?? null,
-    expiresAt: Date.now() + token.expires_in * 1000,
-    scope: token.scope,
-    tokenType: token.token_type,
-  };
-  const existing = await loadTokens(store);
-  if (!stored.refreshToken && existing?.refreshToken) stored.refreshToken = existing.refreshToken;
-  await saveTokens(store, stored);
   const profile = await fetchUserInfo(token.access_token);
-
-  if (purpose === 'CONNECT_DRIVE') {
-    if (!db) throw new Error('Unlock the workspace before connecting Drive.');
-    configureDrive();
-    await db.repos.school.update(db.school()!.id, { googleClientId: config.clientId });
-    const structure = await drive?.ensureStructure();
-    if (structure && db.school()) {
-      await db.repos.school.update(db.school()!.id, { driveFolderId: structure.rootFolderId });
-      await db.saveSyncState({ rootFolderId: structure.rootFolderId, folderIds: structure.folders });
-    }
-    refreshState();
-    toast.success('Google Drive connected');
-    await syncNow({ silent: false });
-    return;
-  }
-
-  if (!db) {
-    try {
-      sessionStorage.setItem(PENDING_CODE_KEY, JSON.stringify({ code, state, purpose }));
-    } catch {
-      /* ignore */
-    }
-    return;
-  }
 
   const pendingInviteToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('sms.pending.invite_token') : null;
   let user = db
@@ -766,17 +664,14 @@ export async function handleOAuthRedirect(
   code: string,
   state: string,
 ): Promise<void> {
-  let purpose: 'SIGN_IN' | 'CONNECT_DRIVE' = 'SIGN_IN';
-  try {
-    purpose = (sessionStorage.getItem(OAUTH_PURPOSE_KEY) as 'SIGN_IN' | 'CONNECT_DRIVE') ?? 'SIGN_IN';
-  } catch {
-    /* ignore */
+  if (sessionStorage.getItem('sms.pending.oauth.purpose') === 'CONNECT_DRIVE') {
+    throw new Error('This cloud connection is no longer supported.');
   }
   if (isUnlocked() && db) {
-    await finishOAuth(code, state, purpose);
+    await finishOAuth(code, state);
   } else {
     try {
-      sessionStorage.setItem(PENDING_CODE_KEY, JSON.stringify({ code, state, purpose }));
+      sessionStorage.setItem(PENDING_CODE_KEY, JSON.stringify({ code, state }));
     } catch {
       /* ignore */
     }
@@ -793,8 +688,9 @@ async function completePendingOAuthIfAny(): Promise<void> {
   }
   if (!raw) return;
   try {
-    const parsed = JSON.parse(raw) as { code: string; state: string; purpose: 'SIGN_IN' | 'CONNECT_DRIVE' };
-    await finishOAuth(parsed.code, parsed.state, parsed.purpose);
+    const parsed = JSON.parse(raw) as { code: string; state: string; purpose?: string };
+    if (parsed.purpose === 'CONNECT_DRIVE') return;
+    await finishOAuth(parsed.code, parsed.state);
   } catch (error) {
     patch({ authError: errorMessage(error) });
   }
@@ -1123,157 +1019,7 @@ export async function startGoogleFlowWithInvite(token: string): Promise<void> {
   if (typeof sessionStorage !== 'undefined') {
     sessionStorage.setItem('sms.pending.invite_token', token);
   }
-  await startGoogleFlow('SIGN_IN');
-}
-
-/* ---------------------------------------------------------------- drive */
-
-function configureDrive(): void {
-  if (!db) return;
-  const school = db.school();
-  if (!school) return;
-  const clientId = resolveClientId();
-  const store = getStore();
-  if (clientId) {
-    drive = new GoogleDriveClient({
-      clientId,
-      driveType: school.driveType,
-      sharedDriveId: school.driveSharedDriveId,
-      rootFolderName: 'School Management',
-      getAccessToken: () => accessToken(),
-      refreshAccessToken: async () => {
-        const tokens = await loadTokens(store);
-        if (!tokens?.refreshToken) return null;
-        const config = await oauthConfig();
-        const refreshed = await refreshAccessToken(config, tokens.refreshToken);
-        await saveTokens(store, {
-          accessToken: refreshed.access_token,
-          refreshToken: tokens.refreshToken,
-          expiresAt: Date.now() + refreshed.expires_in * 1000,
-          scope: refreshed.scope,
-          tokenType: refreshed.token_type,
-        });
-        return refreshed.access_token;
-      },
-    });
-    patch({ driveKind: 'google' });
-  } else {
-    drive = new LocalDriveClient(store);
-    patch({ driveKind: 'local' });
-  }
-  engine = new SyncEngine(db, drive);
-}
-
-async function accessToken(): Promise<string> {
-  const store = getStore();
-  const tokens = await loadTokens(store);
-  if (!tokens) {
-    throw new DriveError('Google Drive is not connected.', 401, false, undefined, 'AUTH');
-  }
-  if (tokens.expiresAt - 60_000 > Date.now()) return tokens.accessToken;
-  if (!tokens.refreshToken) {
-    throw new DriveError('Google session expired. Sign in again.', 401, false, undefined, 'AUTH');
-  }
-  const config = await oauthConfig();
-  const refreshed = await refreshAccessToken(config, tokens.refreshToken);
-  await saveTokens(store, {
-    accessToken: refreshed.access_token,
-    refreshToken: tokens.refreshToken,
-    expiresAt: Date.now() + refreshed.expires_in * 1000,
-    scope: refreshed.scope,
-    tokenType: refreshed.token_type,
-  });
-  return refreshed.access_token;
-}
-
-export async function connectDrive(): Promise<void> {
-  if (!db) throw new Error('Workspace is locked.');
-  const school = db.school();
-  if (!school) throw new Error('Complete school setup first.');
-  if (resolveClientId()) {
-    await startGoogleFlow('CONNECT_DRIVE');
-    return;
-  }
-  configureDrive();
-  const structure = await drive?.ensureStructure();
-  if (structure) {
-    await db.repos.school.update(school.id, { driveFolderId: structure.rootFolderId });
-    await db.saveSyncState({ rootFolderId: structure.rootFolderId, folderIds: structure.folders });
-  }
-  toast.success('Evaluation drive connected');
-  await syncNow({ silent: false });
-}
-
-export async function syncNow(options: { silent?: boolean } = {}): Promise<void> {
-  if (!engine) {
-    if (!options.silent) toast.error('Cloud storage is not configured yet.');
-    return;
-  }
-  const state = useAppStore.getState();
-  if (state.syncing) return;
-  patch({ syncing: true });
-  try {
-    const result = await engine.sync();
-    refreshState();
-    if (result.status === 'CONFLICT' && !options.silent) {
-      toast.warning(`${result.conflicts} conflict(s) need review.`);
-    } else if (result.errors.length > 0 && !options.silent) {
-      toast.error(result.errors[0] ?? 'Synchronization failed.');
-    } else if (!options.silent) {
-      toast.success('Synchronization complete.');
-    }
-    await refreshSessionAfterSync();
-  } catch (error) {
-    if (!options.silent) toast.error(errorMessage(error));
-  } finally {
-    patch({ syncing: false, syncState: db?.syncState ?? state.syncState });
-  }
-}
-
-async function refreshSessionAfterSync(): Promise<void> {
-  if (!db) return;
-  const actor = db.actor;
-  if (!actor) return;
-  const user = db.list('users').find((candidate) => candidate.id === actor.id);
-  if (!user || user.deleted || user.status !== 'ACTIVE') {
-    await signOut();
-    patch({ authError: 'Your access was revoked. Please contact an Admin.' });
-    return;
-  }
-  if (
-    user.role !== actor.role ||
-    JSON.stringify(user.permissions) !== JSON.stringify(actor.permissions)
-  ) {
-    db.actor = {
-      id: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      role: user.role,
-      permissions: user.permissions,
-    };
-    const session = await loadSession(getStore());
-    if (session) {
-      await saveSession(getStore(), {
-        ...session,
-        role: user.role,
-        permissions: user.permissions,
-        lastVerifiedAt: new Date().toISOString(),
-      });
-    }
-    refreshState();
-    toast.info('Your permissions were updated.');
-  }
-}
-
-export async function resolveConflict(
-  conflictId: string,
-  resolution: 'LOCAL' | 'REMOTE' | 'MERGED',
-  choices: Record<string, 'LOCAL' | 'REMOTE'> = {},
-): Promise<void> {
-  if (!engine) throw new Error('Sync is not configured.');
-  await engine.resolveConflict(conflictId, resolution, choices);
-  refreshState();
-  await syncNow({ silent: true });
+  await startGoogleFlow();
 }
 
 /* --------------------------------------------------------------- settings */
@@ -1284,7 +1030,6 @@ export async function saveSchoolProfile(patchValue: Partial<EntityOf<'school'>>)
   if (!school) throw new Error('School profile not found.');
   await db.repos.school.update(school.id, patchValue);
   refreshState();
-  configureDrive();
   toast.success('School profile saved.');
 }
 
@@ -1294,6 +1039,7 @@ export async function saveAppSettings(patchValue: Partial<EntityOf<'settings'>>)
   if (!settings) throw new Error('Settings not found.');
   await db.repos.settings.update(settings.id, patchValue);
   if (patchValue.theme) applyTheme(patchValue.theme);
+  if (patchValue.zoomPercent !== undefined) applyZoom(patchValue.zoomPercent);
   if (patchValue.language) await setAppLanguage(patchValue.language);
   startTimers();
   refreshState();
@@ -1354,7 +1100,6 @@ export function activeAcademicYears(): EntityOf<'academicYears'>[] {
 /** Sets up the standard school week and period set on an existing school. */
 export async function refreshAfterSetup(): Promise<void> {
   refreshState();
-  configureDrive();
 }
 
 export async function reloadData(): Promise<void> {
@@ -1365,10 +1110,9 @@ export function today(): string {
   return cambodiaToday();
 }
 
-export function runtimeInfo(): { deviceId: string; driveKind: string; phase: string } {
+export function runtimeInfo(): { deviceId: string; phase: string } {
   return {
     deviceId,
-    driveKind: useAppStore.getState().driveKind,
     phase: useAppStore.getState().phase,
   };
 }

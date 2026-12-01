@@ -202,7 +202,7 @@ export interface RepositoryHost extends DatasetAccessor {
     collection: K,
     record: EntityOf<K>,
     action: RuleAction,
-    options: { previous?: EntityOf<K>; enqueue: boolean },
+    options: { previous?: EntityOf<K>; audit: boolean },
   ): Promise<void>;
   commitMany<K extends CollectionName>(
     collection: K,
@@ -211,7 +211,7 @@ export interface RepositoryHost extends DatasetAccessor {
       action: RuleAction;
       previous?: EntityOf<K>;
     }[],
-    options: { enqueue: boolean },
+    options: { audit: boolean },
   ): Promise<void>;
   read<K extends CollectionName>(collection: K, id: string): EntityOf<K> | undefined;
   schemaFor<K extends CollectionName>(collection: K): ZodTypeAny;
@@ -357,7 +357,7 @@ export class Repository<K extends CollectionName> {
       )
         throw new PermissionError('NOTIFICATION_SEND');
     }
-    await this.host.commit(this.name, record, 'create', { enqueue: true });
+    await this.host.commit(this.name, record, 'create', { audit: true });
     return record;
   }
 
@@ -398,7 +398,7 @@ export class Repository<K extends CollectionName> {
     await this.host.commitMany(
       this.name,
       records.map((record) => ({ record, action: 'create' })),
-      { enqueue: true },
+      { audit: true },
     );
     return records;
   }
@@ -445,7 +445,7 @@ export class Repository<K extends CollectionName> {
     const record = parsed.data as EntityOf<K>;
     await this.host.commit(this.name, record, 'update', {
       previous: existing,
-      enqueue: true,
+      audit: true,
     });
     return record;
   }
@@ -477,7 +477,7 @@ export class Repository<K extends CollectionName> {
     }
     await this.host.commit(this.name, parsed.data as EntityOf<K>, 'delete', {
       previous: existing,
-      enqueue: true,
+      audit: true,
     });
   }
 
@@ -504,7 +504,7 @@ export class Repository<K extends CollectionName> {
     if (!parsed.success) throw new AppError('Unable to restore this record.', 'VALIDATION');
     await this.host.commit(this.name, parsed.data as EntityOf<K>, 'restore', {
       previous: existing,
-      enqueue: true,
+      audit: true,
     });
     return parsed.data as EntityOf<K>;
   }

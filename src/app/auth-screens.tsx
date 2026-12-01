@@ -228,7 +228,7 @@ export function SignInScreen() {
     setBusy(true);
     setError(null);
     try {
-      await startGoogleFlow('SIGN_IN');
+      await startGoogleFlow();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {

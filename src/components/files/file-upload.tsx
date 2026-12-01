@@ -50,7 +50,7 @@ function AttachedFileItem({ file, readOnly, onDelete, onPreview }: AttachedFileI
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [file.id, file.localCacheKey, file.driveFileId, isImage]);
+  }, [file.id, file.localCacheKey, isImage]);
 
   return (
     <li className="flex items-center justify-between gap-3 rounded-lg border bg-card p-2 text-sm shadow-xs transition-colors hover:bg-muted/40">
@@ -94,7 +94,7 @@ function AttachedFileItem({ file, readOnly, onDelete, onPreview }: AttachedFileI
             <span>{formatFileSize(file.size)}</span>
             <span>·</span>
             <span className="uppercase text-[10.5px] font-medium tracking-wider">
-              {t(`status.${file.status}`)}
+              {t(file.localCacheKey ? 'status.LOCAL' : 'files.unavailable')}
             </span>
           </p>
         </div>
@@ -177,14 +177,8 @@ export function FileUpload({
     setBusy(true);
     try {
       for (const file of Array.from(list)) {
-        const record = await uploadFile({ file, ownerType, ownerId, restricted });
-        if (record.status === 'FAILED') {
-          toast.warning(record.failureReason || t('files.queued'));
-        } else if (record.status === 'UPLOADED') {
-          toast.success(t('files.uploaded'));
-        } else {
-          toast.info(t('files.queued'));
-        }
+        await uploadFile({ file, ownerType, ownerId, restricted });
+        toast.success(t('files.uploaded'));
       }
       onUploaded?.();
     } catch (error) {

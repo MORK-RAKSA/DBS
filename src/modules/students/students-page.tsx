@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, Trash2, Upload, UploadCloud, AlertTriangle } from 'lucide-react';
+import { Archive, Eye, FileDown, FileSpreadsheet, MoreHorizontal, Pencil, Plus, Trash2, Upload, AlertTriangle } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { ArchiveDialog } from '@/components/data/archive-dialog';
 import { PageHeader } from '@/components/layout/page-header';
@@ -31,7 +31,6 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { getDb } from '@/services/runtime';
 import {
   exportStudentsXlsx,
-  saveExportToDrive,
   prepareOfficialStudentRosters,
   exportOfficialRosterXlsx,
   exportOfficialRosterCsv,
@@ -93,7 +92,7 @@ export function StudentsPage() {
     return classes.filter((c) => assignedClassIds.has(c.id));
   }, [classes, assignedClassIds]);
 
-  async function handleExport(target: 'official-xlsx' | 'official-csv' | 'full-xlsx' | 'drive') {
+  async function handleExport(target: 'official-xlsx' | 'official-csv' | 'full-xlsx') {
     setExporting(true);
     try {
       const db = getDb();
@@ -129,20 +128,6 @@ export function StudentsPage() {
       } else if (target === 'full-xlsx') {
         exportStudentsXlsx(db, { autoDownload: true });
         toast.success(t('reports.exported'));
-      } else if (target === 'drive') {
-        const rosters = prepareOfficialStudentRosters(db, {
-          academicYearId: year?.id,
-          gradeNumber: activeGrade,
-          classId: activeClass,
-        });
-        const res = exportOfficialRosterXlsx(rosters, fileName, { autoDownload: false });
-        await saveExportToDrive(
-          'attachments',
-          res.fileName,
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          res.uint8Array,
-        );
-        toast.success(t('reports.exported') + ' (Google Drive / attachments)');
       }
     } catch (error) {
       toast.error(errorMessage(error));
@@ -326,10 +311,6 @@ export function StudentsPage() {
                 <DropdownMenuItem onClick={() => void handleExport('full-xlsx')}>
                   <FileSpreadsheet className="size-4" />
                   {t('reports.exportFullXlsx', 'ទិន្នន័យសិស្សលម្អិត (.xlsx)')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void handleExport('drive')}>
-                  <UploadCloud className="size-4" />
-                  {t('sync.saveToDrive', 'រក្សាទុកក្នុង Google Drive')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

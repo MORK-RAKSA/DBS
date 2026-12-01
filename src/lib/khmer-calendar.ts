@@ -1,5 +1,5 @@
 import momentkh from '@thyrith/momentkh';
-import { isValidDateOnly } from '@/lib/date';
+import { isValidDateOnly, isoWeekday, parseDateOnly } from '@/lib/date';
 export function khmerLunarDate(date: string, full = false): string {
   if (!isValidDateOnly(date)) return '';
   const [year, month, day] = date.split('-').map(Number);
@@ -36,4 +36,17 @@ export function khmerGregorianDate(date: string, monthOnly = false): string {
   if (!isValidDateOnly(date)) return date;
   const [year, month, day] = date.split('-').map(Number);
   return `${monthOnly ? '' : `${khmerDigits(day!)} `}${KHMER_MONTHS[month! - 1]} ${khmerDigits(year!)}`;
+}
+
+export function calendarMonthCells(monthStart: string): (string | null)[] {
+  const start = parseDateOnly(monthStart);
+  const dayCount = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  const leading = isoWeekday(monthStart) - 1;
+  const size = Math.ceil((leading + dayCount) / 7) * 7;
+  return Array.from({ length: size }, (_, index) => {
+    const day = index - leading + 1;
+    return day >= 1 && day <= dayCount
+      ? `${monthStart.slice(0, 7)}-${String(day).padStart(2, '0')}`
+      : null;
+  });
 }

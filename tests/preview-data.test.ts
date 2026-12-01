@@ -36,17 +36,11 @@ describe('preview data lifecycle', () => {
     ] as const)
       expect(db.repos[collection].all().length, collection).toBeGreaterThan(0);
     const count = manifest!.records.length;
-    expect(
-      db.outbox.all().some((op) => manifest!.records.some((item) => item.id === op.entityId)),
-    ).toBe(false);
     await seedPreviewData(db);
     expect((await readPreviewManifest(db))?.records).toHaveLength(count);
     const reopened = new SchoolDatabase('reopened-preview', store);
     await reopened.init(store);
     reopened.actor = db.actor;
-    expect(
-      reopened.outbox.all().some((op) => manifest!.records.some((item) => item.id === op.entityId)),
-    ).toBe(false);
     const caches = reopened
       .list('files')
       .filter((file) => file.previewBatchId)

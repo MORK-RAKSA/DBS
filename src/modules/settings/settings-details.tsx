@@ -8,12 +8,10 @@ export function SettingsDetails({
   school,
   settings,
   actor,
-  secretConfigured,
 }: {
   school: SchoolProfile | null;
   settings: AppSettings | null;
   actor: Actor | null;
-  secretConfigured: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const rows = (items: [string, string | number | null | undefined][]) => (
@@ -85,33 +83,6 @@ export function SettingsDetails({
             [
               t('settings.autoLock'),
               `${settings?.lockTimeoutMinutes ?? 30} ${t('settings.minutes')}`,
-            ],
-          ])}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('sync.title')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {rows([
-            [
-              t('sync.driveType'),
-              t(school?.driveType === 'SHARED_DRIVE' ? 'settings.sharedDrive' : 'settings.myDrive'),
-            ],
-            [t('settings.sharedDriveId'), school?.driveSharedDriveId],
-            [t('settings.autoSync'), yesNo(settings?.autoSync)],
-            [
-              t('settings.syncInterval'),
-              `${settings?.syncIntervalSeconds ?? 120} ${t('settings.seconds')}`,
-            ],
-            [
-              t('settings.googleClientId'),
-              school?.googleClientId ? t('settings.configured') : t('settings.notConfigured'),
-            ],
-            [
-              t('settings.clientSecret'),
-              t(secretConfigured ? 'settings.configured' : 'settings.notConfigured'),
             ],
           ])}
         </CardContent>

@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n';
 import { scheduleSpan } from '@/lib/schedule-span';
 import { gradeLabel, classLabel } from '@/lib/school-labels';
 import type { SchoolDatabase } from '@/services/db/database';
@@ -53,6 +54,8 @@ type Params = {
   t: (key: string, options?: Record<string, unknown>) => string;
 };
 
+const khmerHeading = i18n.getFixedT('km');
+
 const ATTENDANCE_LABELS: Record<AttendanceStatus, string> = {
   PRESENT: 'attendance.present',
   ABSENT: 'attendance.absent',
@@ -65,6 +68,7 @@ export function buildReport(
   db: SchoolDatabase,
   { reportId, filters, language, t }: Params,
 ): ReportResult {
+  const heading = (key: string) => ({ label: t(key), exportLabel: khmerHeading(key) });
   if (!db.actor) throw new PermissionError('REPORT_VIEW');
   if (db.actor.role !== 'ADMIN' && !filters.classId)
     throw new AppError(
@@ -150,16 +154,16 @@ export function buildReport(
   switch (reportId) {
     case 'studentRoster': {
       const columns: ExportColumn[] = [
-        { key: 'code', label: t('students.code'), width: 14 },
-        { key: 'nameKm', label: t('students.khmerName'), width: 26 },
-        { key: 'nameEn', label: t('students.englishName'), width: 26 },
-        { key: 'gender', label: t('common.gender'), width: 10 },
-        { key: 'dob', label: t('students.dateOfBirth'), width: 14 },
-        { key: 'grade', label: t('students.currentGrade'), width: 10 },
-        { key: 'class', label: t('students.currentClass'), width: 10 },
-        { key: 'guardian', label: t('guardians.title'), width: 22 },
-        { key: 'phone', label: t('common.phone'), width: 16 },
-        { key: 'status', label: t('common.status'), width: 12 },
+        { key: 'code', ...heading('students.code'), width: 14 },
+        { key: 'nameKm', ...heading('students.khmerName'), width: 26 },
+        { key: 'nameEn', ...heading('students.englishName'), width: 26 },
+        { key: 'gender', ...heading('common.gender'), width: 10 },
+        { key: 'dob', ...heading('students.dateOfBirth'), width: 14 },
+        { key: 'grade', ...heading('students.currentGrade'), width: 10 },
+        { key: 'class', ...heading('students.currentClass'), width: 10 },
+        { key: 'guardian', ...heading('guardians.title'), width: 22 },
+        { key: 'phone', ...heading('common.phone'), width: 16 },
+        { key: 'status', ...heading('common.status'), width: 12 },
       ];
       const rows = filteredEnrollments
         .flatMap<ExportRow>((enrollment) => {
@@ -191,10 +195,10 @@ export function buildReport(
 
     case 'studentsByGrade': {
       const columns: ExportColumn[] = [
-        { key: 'grade', label: gradeLabel('').trim(), width: 14 },
-        { key: 'students', label: t('dashboard.students'), width: 14 },
-        { key: 'classes', label: t('grades.classes'), width: 12 },
-        { key: 'female', label: t('genders.FEMALE'), width: 12 },
+        { key: 'grade', label: gradeLabel('').trim(), exportLabel: gradeLabel('', 'km').trim(), width: 14 },
+        { key: 'students', ...heading('dashboard.students'), width: 14 },
+        { key: 'classes', ...heading('grades.classes'), width: 12 },
+        { key: 'female', ...heading('genders.FEMALE'), width: 12 },
       ];
       const rows: ExportRow[] = GRADES
         .filter((grade) => {
@@ -230,12 +234,12 @@ export function buildReport(
 
     case 'studentsByClass': {
       const columns: ExportColumn[] = [
-        { key: 'class', label: t('classes.fullName'), width: 12 },
-        { key: 'grade', label: t('classes.grade'), width: 10 },
-        { key: 'homeroom', label: t('classes.homeroomTeacher'), width: 24 },
-        { key: 'students', label: t('dashboard.students'), width: 12 },
-        { key: 'capacity', label: t('classes.capacity'), width: 10 },
-        { key: 'room', label: t('classes.room'), width: 10 },
+        { key: 'class', ...heading('classes.fullName'), width: 12 },
+        { key: 'grade', ...heading('classes.grade'), width: 10 },
+        { key: 'homeroom', ...heading('classes.homeroomTeacher'), width: 24 },
+        { key: 'students', ...heading('dashboard.students'), width: 12 },
+        { key: 'capacity', ...heading('classes.capacity'), width: 10 },
+        { key: 'room', ...heading('classes.room'), width: 10 },
       ];
       const rows = classes
         .filter((item) => item.academicYearId === filters.academicYearId && !item.deleted)
@@ -261,12 +265,12 @@ export function buildReport(
     case 'attendanceByDate': {
       const date = filters.date ?? cambodiaToday();
       const columns: ExportColumn[] = [
-        { key: 'date', label: t('common.date'), width: 14 },
-        { key: 'class', label: t('classes.fullName'), width: 12 },
-        { key: 'student', label: t('students.title'), width: 24 },
-        { key: 'code', label: t('students.code'), width: 14 },
-        { key: 'status', label: t('attendance.status'), width: 14 },
-        { key: 'reason', label: t('attendance.reason'), width: 30 },
+        { key: 'date', ...heading('common.date'), width: 14 },
+        { key: 'class', ...heading('classes.fullName'), width: 12 },
+        { key: 'student', ...heading('students.title'), width: 24 },
+        { key: 'code', ...heading('students.code'), width: 14 },
+        { key: 'status', ...heading('attendance.status'), width: 14 },
+        { key: 'reason', ...heading('attendance.reason'), width: 30 },
       ];
       const rows = db
         .list('attendance')
@@ -301,15 +305,15 @@ export function buildReport(
       const start = filters.startDate ?? year?.startDate ?? cambodiaToday();
       const end = filters.endDate ?? year?.endDate ?? cambodiaToday();
       const columns: ExportColumn[] = [
-        { key: 'code', label: t('students.code'), width: 14 },
-        { key: 'student', label: t('students.title'), width: 24 },
-        { key: 'class', label: t('classes.fullName'), width: 12 },
-        { key: 'present', label: t('attendance.present'), width: 10 },
-        { key: 'absent', label: t('attendance.absent'), width: 10 },
-        { key: 'sick', label: t('attendance.sick'), width: 10 },
-        { key: 'late', label: t('attendance.late'), width: 10 },
-        { key: 'excused', label: t('attendance.excused'), width: 10 },
-        { key: 'rate', label: t('attendance.percentage'), width: 12 },
+        { key: 'code', ...heading('students.code'), width: 14 },
+        { key: 'student', ...heading('students.title'), width: 24 },
+        { key: 'class', ...heading('classes.fullName'), width: 12 },
+        { key: 'present', ...heading('attendance.present'), width: 10 },
+        { key: 'absent', ...heading('attendance.absent'), width: 10 },
+        { key: 'sick', ...heading('attendance.sick'), width: 10 },
+        { key: 'late', ...heading('attendance.late'), width: 10 },
+        { key: 'excused', ...heading('attendance.excused'), width: 10 },
+        { key: 'rate', ...heading('attendance.percentage'), width: 12 },
       ];
       const records = db
         .list('attendance')
@@ -357,13 +361,13 @@ export function buildReport(
       const start = filters.startDate ?? year?.startDate ?? cambodiaToday();
       const end = filters.endDate ?? year?.endDate ?? cambodiaToday();
       const columns: ExportColumn[] = [
-        { key: 'month', label: t('dashboard.monthlyAttendance'), width: 14 },
-        { key: 'present', label: t('attendance.present'), width: 10 },
-        { key: 'absent', label: t('attendance.absent'), width: 10 },
-        { key: 'sick', label: t('attendance.sick'), width: 10 },
-        { key: 'late', label: t('attendance.late'), width: 10 },
-        { key: 'excused', label: t('attendance.excused'), width: 10 },
-        { key: 'rate', label: t('attendance.percentage'), width: 12 },
+        { key: 'month', ...heading('dashboard.monthlyAttendance'), width: 14 },
+        { key: 'present', ...heading('attendance.present'), width: 10 },
+        { key: 'absent', ...heading('attendance.absent'), width: 10 },
+        { key: 'sick', ...heading('attendance.sick'), width: 10 },
+        { key: 'late', ...heading('attendance.late'), width: 10 },
+        { key: 'excused', ...heading('attendance.excused'), width: 10 },
+        { key: 'rate', ...heading('attendance.percentage'), width: 12 },
       ];
       const records = db
         .list('attendance')
@@ -402,13 +406,13 @@ export function buildReport(
 
     case 'sickSummary': {
       const columns: ExportColumn[] = [
-        { key: 'student', label: t('sick.student'), width: 24 },
-        { key: 'class', label: t('classes.fullName'), width: 12 },
-        { key: 'start', label: t('sick.startDate'), width: 14 },
-        { key: 'end', label: t('sick.endDate'), width: 14 },
-        { key: 'days', label: t('sick.days'), width: 10 },
-        { key: 'status', label: t('sick.approval'), width: 12 },
-        { key: 'notified', label: t('sick.guardianNotified'), width: 12 },
+        { key: 'student', ...heading('sick.student'), width: 24 },
+        { key: 'class', ...heading('classes.fullName'), width: 12 },
+        { key: 'start', ...heading('sick.startDate'), width: 14 },
+        { key: 'end', ...heading('sick.endDate'), width: 14 },
+        { key: 'days', ...heading('sick.days'), width: 10 },
+        { key: 'status', ...heading('sick.approval'), width: 12 },
+        { key: 'notified', ...heading('sick.guardianNotified'), width: 12 },
       ];
       const rows = db
         .list('sickReports')
@@ -436,12 +440,12 @@ export function buildReport(
 
     case 'excusedSummary': {
       const columns: ExportColumn[] = [
-        { key: 'student', label: t('leave.student'), width: 24 },
-        { key: 'type', label: t('leave.type'), width: 16 },
-        { key: 'start', label: t('leave.startDate'), width: 14 },
-        { key: 'end', label: t('leave.endDate'), width: 14 },
-        { key: 'status', label: t('leave.status'), width: 12 },
-        { key: 'guardian', label: t('leave.guardianName'), width: 20 },
+        { key: 'student', ...heading('leave.student'), width: 24 },
+        { key: 'type', ...heading('leave.type'), width: 16 },
+        { key: 'start', ...heading('leave.startDate'), width: 14 },
+        { key: 'end', ...heading('leave.endDate'), width: 14 },
+        { key: 'status', ...heading('leave.status'), width: 12 },
+        { key: 'guardian', ...heading('leave.guardianName'), width: 20 },
       ];
       const rows = db
         .list('leaveRequests')
@@ -470,11 +474,11 @@ export function buildReport(
 
     case 'teacherAssignments': {
       const columns: ExportColumn[] = [
-        { key: 'teacher', label: t('assignments.teacher'), width: 24 },
-        { key: 'subject', label: t('assignments.subject'), width: 20 },
-        { key: 'class', label: t('assignments.class'), width: 12 },
-        { key: 'start', label: t('assignments.startDate'), width: 14 },
-        { key: 'end', label: t('assignments.endDate'), width: 14 },
+        { key: 'teacher', ...heading('assignments.teacher'), width: 24 },
+        { key: 'subject', ...heading('assignments.subject'), width: 20 },
+        { key: 'class', ...heading('assignments.class'), width: 12 },
+        { key: 'start', ...heading('assignments.startDate'), width: 14 },
+        { key: 'end', ...heading('assignments.endDate'), width: 14 },
       ];
       const rows = db
         .list('teachingAssignments')
@@ -500,11 +504,11 @@ export function buildReport(
 
     case 'classTimetable': {
       const columns: ExportColumn[] = [
-        { key: 'day', label: t('schedule.period'), width: 14 },
-        { key: 'period', label: t('schedule.period'), width: 18 },
-        { key: 'subject', label: t('assignments.subject'), width: 22 },
-        { key: 'teacher', label: t('assignments.teacher'), width: 22 },
-        { key: 'room', label: t('classes.room'), width: 12 },
+        { key: 'day', ...heading('schedule.period'), width: 14 },
+        { key: 'period', ...heading('schedule.period'), width: 18 },
+        { key: 'subject', ...heading('assignments.subject'), width: 22 },
+        { key: 'teacher', ...heading('assignments.teacher'), width: 22 },
+        { key: 'room', ...heading('classes.room'), width: 12 },
       ];
       const classId =
         filters.classId ??
@@ -550,13 +554,13 @@ export function buildReport(
 
     case 'transferHistory': {
       const columns: ExportColumn[] = [
-        { key: 'code', label: t('students.code'), width: 14 },
-        { key: 'student', label: t('students.title'), width: 24 },
-        { key: 'year', label: t('years.title'), width: 14 },
-        { key: 'grade', label: t('classes.grade'), width: 10 },
-        { key: 'class', label: t('classes.fullName'), width: 12 },
-        { key: 'ended', label: t('students.endedAt'), width: 14 },
-        { key: 'outcome', label: t('yearEnd.outcome'), width: 16 },
+        { key: 'code', ...heading('students.code'), width: 14 },
+        { key: 'student', ...heading('students.title'), width: 24 },
+        { key: 'year', ...heading('years.title'), width: 14 },
+        { key: 'grade', ...heading('classes.grade'), width: 10 },
+        { key: 'class', ...heading('classes.fullName'), width: 12 },
+        { key: 'ended', ...heading('students.endedAt'), width: 14 },
+        { key: 'outcome', ...heading('yearEnd.outcome'), width: 16 },
       ];
       const rows = enrollments
         .filter(
@@ -584,10 +588,10 @@ export function buildReport(
 
     case 'promotionSummary': {
       const columns: ExportColumn[] = [
-        { key: 'student', label: t('students.title'), width: 24 },
-        { key: 'from', label: t('yearEnd.selectYear'), width: 20 },
-        { key: 'outcome', label: t('yearEnd.outcome'), width: 16 },
-        { key: 'to', label: t('yearEnd.nextGrade'), width: 20 },
+        { key: 'student', ...heading('students.title'), width: 24 },
+        { key: 'from', ...heading('yearEnd.selectYear'), width: 20 },
+        { key: 'outcome', ...heading('yearEnd.outcome'), width: 16 },
+        { key: 'to', ...heading('yearEnd.nextGrade'), width: 20 },
       ];
       const rows = db
         .list('promotionDecisions')

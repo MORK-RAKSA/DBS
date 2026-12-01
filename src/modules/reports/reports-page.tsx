@@ -1,7 +1,7 @@
 import { gradeLabel, classLabel } from '@/lib/school-labels';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileDown, FileSpreadsheet, Printer, ShieldAlert, UploadCloud } from 'lucide-react';
+import { FileDown, FileSpreadsheet, Printer, ShieldAlert } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
@@ -40,7 +40,6 @@ import {
   exportXlsx,
   printReport,
   exportFullSchool,
-  saveExportToDrive,
   prepareOfficialSickRosters,
   prepareOfficialStudentRosters,
   exportOfficialRosterXlsx,
@@ -232,22 +231,6 @@ export function ReportsPage() {
       const db = getDb();
       exportFullSchool(db);
       toast.success(t('reports.exported'));
-    } catch (cause) {
-      toast.error(errorMessage(cause));
-    }
-  }
-
-  async function saveFullSchoolToDrive() {
-    try {
-      const db = getDb();
-      const res = exportFullSchool(db, { autoDownload: false });
-      await saveExportToDrive(
-        'attachments',
-        res.fileName,
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        res.uint8Array,
-      );
-      toast.success(t('reports.exported') + ' (Google Drive / attachments)');
     } catch (cause) {
       toast.error(errorMessage(cause));
     }
@@ -468,15 +451,6 @@ export function ReportsPage() {
                   >
                     <FileSpreadsheet className="size-4" />
                     {t('reports.exportFullSchool')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void saveFullSchoolToDrive()}
-                    disabled={!can('REPORT_EXPORT')}
-                  >
-                    <UploadCloud className="size-4" />
-                    {t('reports.saveSchoolDrive')}
                   </Button>
                 </>
               ) : null}

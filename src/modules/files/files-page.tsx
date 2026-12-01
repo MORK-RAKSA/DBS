@@ -53,7 +53,7 @@ export function FilesPage() {
     try {
       const url = await fileObjectUrl(record);
       if (!url) {
-        toast.error(t('files.localOnly'));
+        toast.error(t('files.unavailable'));
         return;
       }
       setPreview({ url, record });
@@ -122,8 +122,8 @@ export function FilesPage() {
                     </TableCell>
                     <TableCell className="text-xs">{ownerLabel(file)}</TableCell>
                     <TableCell>
-                      <Badge variant={file.status === 'UPLOADED' ? 'success' : file.status === 'FAILED' ? 'destructive' : 'warning'}>
-                        {t(`status.${file.status}`)}
+                      <Badge variant={file.localCacheKey ? 'success' : 'warning'}>
+                        {t(file.localCacheKey ? 'status.LOCAL' : 'files.unavailable')}
                       </Badge>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-[11px] text-muted-foreground">
@@ -140,7 +140,7 @@ export function FilesPage() {
                           aria-label={t('common.download')}
                           onClick={async () => {
                             const url = await fileObjectUrl(file);
-                            if (!url) return toast.error(t('files.localOnly'));
+                            if (!url) return toast.error(t('files.unavailable'));
                             const anchor = document.createElement('a');
                             anchor.href = url;
                             anchor.download = file.fileName;

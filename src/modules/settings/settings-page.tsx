@@ -6,7 +6,6 @@ import {
   Pencil,
   DatabaseBackup,
   HardDriveDownload,
-  UploadCloud,
   Lock,
   Moon,
   Save,
@@ -15,17 +14,9 @@ import {
   Sun,
   Trash2,
   Upload,
-  Flame,
-  RefreshCw,
   UserCog,
   Users as UsersIcon,
 } from 'lucide-react';
-import {
-  getFirebaseConfig,
-  saveFirebaseConfig,
-  isFirestoreConnected,
-  migrateAllToFirestore,
-} from '@/services/firebase/firestore';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
@@ -55,25 +46,19 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/primitives';
-import { useCollection, useSchool, useSettings } from '@/hooks/use-data';
+import { useSchool, useSettings } from '@/hooks/use-data';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useAppStore } from '@/stores/app-store';
-import { PreviewDataControls } from '@/components/feedback/preview-data-controls';
 import { SettingsDetails } from './settings-details';
 import { StaffViewTab } from './staff-view-tab';
 import { UsersViewTab } from './users-view-tab';
 import { PermissionsViewTab } from './permissions-view-tab';
 import { resizeImageToDataUrl } from '@/lib/image';
 import {
-  activeGoogleClientId,
-  getDb,
   getStore,
-  googleClientIdSource,
-  googleClientSecretConfigured,
   lock,
   runtimeInfo,
   saveAppSettings,
-  saveGoogleClientSecret,
   saveSchoolProfile,
   setLanguagePreference,
   setThemePreference,
@@ -85,10 +70,7 @@ import {
   downloadBackup,
   parseBackup,
   restoreBackup,
-  uploadBackupToDrive,
 } from '@/services/backup';
-import { loadDemoData } from '@/services/auth/demo-data';
-import { ConfirmDialog } from '@/components/data/confirm-dialog';
 import { formatDateTime } from '@/lib/date';
 import { errorMessage } from '@/lib/utils';
 import type { LanguageCode } from '@/types/domain';
@@ -98,7 +80,6 @@ export function SettingsPage() {
   const language = i18n.language === 'km' ? 'km' : 'en';
   const school = useSchool();
   const settings = useSettings();
-  const students = useCollection('students');
   const { can } = usePermissions();
   const editable = can('SETTINGS_MANAGE');
   const [editingGeneral, setEditingGeneral] = useState(false);
@@ -125,16 +106,6 @@ export function SettingsPage() {
   const [studentCodePrefix, setStudentCodePrefix] = useState('');
   const [savingSchool, setSavingSchool] = useState(false);
 
-  const [driveType, setDriveType] = useState<'MY_DRIVE' | 'SHARED_DRIVE'>('MY_DRIVE');
-  const [sharedDriveId, setSharedDriveId] = useState('');
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
-  const [secretConfigured, setSecretConfigured] = useState(false);
-  const clientIdSource = googleClientIdSource();
-  const [autoSync, setAutoSync] = useState(true);
-  const [syncInterval, setSyncInterval] = useState(120);
-  const [savingSync, setSavingSync] = useState(false);
-
   const [lateReason, setLateReason] = useState(false);
   const [lockTimeout, setLockTimeout] = useState(30);
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
@@ -144,9 +115,9 @@ export function SettingsPage() {
   const [changingPassphrase, setChangingPassphrase] = useState(false);
 
   const [restoreOpen, setRestoreOpen] = useState(false);
-  const [demoOpen, setDemoOpen] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoreConfirm, setRestoreConfirm] = useState('');
+  const [savingZoom, setSavingZoom] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -157,24 +128,13 @@ export function SettingsPage() {
     setPhone(school.phone);
     setEmail(school.email);
     setStudentCodePrefix(school.studentCodePrefix);
-    setDriveType(school.driveType);
-    setSharedDriveId(school.driveSharedDriveId ?? '');
-    setClientId(school.googleClientId);
     setLateReason(school.lateReasonRequired);
   }, [school]);
 
   useEffect(() => {
     if (!settings) return;
-    setAutoSync(settings.autoSync);
-    setSyncInterval(settings.syncIntervalSeconds);
     setLockTimeout(settings.lockTimeoutMinutes);
   }, [settings]);
-
-  useEffect(() => {
-    void googleClientSecretConfigured()
-      .then(setSecretConfigured)
-      .catch(() => undefined);
-  }, [school?.googleClientId]);
 
   useEffect(() => {
     void getStore()
@@ -182,49 +142,6 @@ export function SettingsPage() {
       .then(setUsage)
       .catch(() => setUsage(null));
   }, []);
-
-  const [customFirebase, setCustomFirebase] = useState({
-    apiKey: '',
-    projectId: '',
-    authDomain: '',
-  });
-  const [migratingFirebase, setMigratingFirebase] = useState(false);
-  const [firebaseDialogOpen, setFirebaseDialogOpen] = useState(false);
-
-  const firebaseConfig = useMemo(() => getFirebaseConfig(), []);
-  const isFirebaseActive = isFirestoreConnected();
-
-  async function handleMigrateToFirestore() {
-    setMigratingFirebase(true);
-    try {
-      const db = getDb();
-      const res = await migrateAllToFirestore(db);
-      toast.success(`Successfully migrated and synced ${res.count} records to Firebase Firestore!`);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setMigratingFirebase(false);
-    }
-  }
-
-  function handleSaveFirebaseConfig() {
-    if (!customFirebase.apiKey || !customFirebase.projectId) {
-      toast.error('API Key and Project ID are required');
-      return;
-    }
-    saveFirebaseConfig({
-      apiKey: customFirebase.apiKey.trim(),
-      projectId: customFirebase.projectId.trim(),
-      authDomain:
-        customFirebase.authDomain.trim() || `${customFirebase.projectId.trim()}.firebaseapp.com`,
-      storageBucket: `${customFirebase.projectId.trim()}.appspot.com`,
-      messagingSenderId: '',
-      appId: '',
-    });
-    toast.success('Firebase configuration saved. Reloading...');
-    setFirebaseDialogOpen(false);
-    setTimeout(() => window.location.reload(), 600);
-  }
 
   const schoolDays = useMemo(
     () => (school?.schoolDays ?? []).map((day) => t(`weekdays.short.${day}`)).join(' · '),
@@ -251,27 +168,6 @@ export function SettingsPage() {
     }
   }
 
-  async function submitSync() {
-    setSavingSync(true);
-    try {
-      await saveSchoolProfile({
-        driveType,
-        driveSharedDriveId: driveType === 'SHARED_DRIVE' ? sharedDriveId.trim() : null,
-        googleClientId: clientId.trim(),
-      });
-      if (clientSecret.trim()) {
-        await saveGoogleClientSecret(clientSecret);
-        setClientSecret('');
-      }
-      setSecretConfigured(await googleClientSecretConfigured());
-      await saveAppSettings({ autoSync, syncIntervalSeconds: syncInterval });
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setSavingSync(false);
-    }
-  }
-
   async function submitSecurity() {
     setChangingPassphrase(true);
     try {
@@ -289,42 +185,28 @@ export function SettingsPage() {
     }
   }
 
-  async function makeBackup(target: 'local' | 'drive' = 'local') {
-    setBusy(true);
+  async function changeZoom(value: string) {
+    if (savingZoom) return;
+    setSavingZoom(true);
     try {
-      if (target === 'drive') {
-        const driveRes = await uploadBackupToDrive(getStore(), {
-          appVersion: '1.0.0',
-          deviceId: runtimeInfo().deviceId,
-        });
-        await saveAppSettings({ lastBackupAt: new Date().toISOString() });
-        toast.success(
-          `Encrypted DB backup saved to Google Drive (backups/${driveRes.fileName.replace(/\.smsbackup$/, '')}.db.enc)`,
-        );
-      } else {
-        const { blob, result } = await createBackup(getStore(), {
-          appVersion: '1.0.0',
-          deviceId: runtimeInfo().deviceId,
-        });
-        downloadBackup(blob, result.fileName.replace(/\.smsbackup$/, '.db.enc'));
-        await saveAppSettings({ lastBackupAt: new Date().toISOString() });
-        toast.success(t('settings.createBackup'));
-      }
+      await saveAppSettings({ zoomPercent: Number(value) });
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
-      setBusy(false);
+      setSavingZoom(false);
     }
   }
 
-  async function loadDemo() {
+  async function makeBackup() {
     setBusy(true);
     try {
-      const summary = await loadDemoData(getDb());
-      toast.success(
-        `${summary.students} students · ${summary.teachers} teachers · ${summary.classes} classes`,
-      );
-      setDemoOpen(false);
+      const { blob, result } = await createBackup(getStore(), {
+        appVersion: '1.0.0',
+        deviceId: runtimeInfo().deviceId,
+      });
+      downloadBackup(blob, result.fileName.replace(/\.smsbackup$/, '.db.enc'));
+      await saveAppSettings({ lastBackupAt: new Date().toISOString() });
+      toast.success(t('settings.createBackup'));
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -420,16 +302,51 @@ export function SettingsPage() {
         </TabsList>
 
         <TabsContent value="general" className="space-y-4 focus-visible:outline-none">
-          <PreviewDataControls />
+          {can('SETTINGS_MANAGE') ? (
+            <Card>
+              <CardHeader><CardTitle>{t('settings.applicationZoom')}</CardTitle></CardHeader>
+              <CardContent>
+                <Select
+                  value={String(settings?.zoomPercent ?? 100)}
+                  onValueChange={(value) => void changeZoom(value)}
+                >
+                  <Field label={t('settings.displayScale')} hint={t('settings.zoomSavedHint')}>
+                    <SelectTrigger
+                      aria-disabled={savingZoom || undefined}
+                      className="max-w-48 font-medium tabular-nums aria-disabled:opacity-50"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                  </Field>
+                  <SelectContent
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                    data-application-zoom-picker
+                    className="max-h-[min(20rem,var(--radix-select-content-available-height))] tabular-nums"
+                  >
+                    {Array.from({ length: 17 }, (_, index) => 70 + index * 5).map((percent) => (
+                      <SelectItem
+                        key={percent}
+                        value={String(percent)}
+                        className="data-[state=checked]:bg-primary/10 data-[state=checked]:font-semibold data-[state=checked]:text-primary"
+                      >
+                        {percent}%
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </CardContent>
+            </Card>
+          ) : null}
           {!editingGeneral ? (
             <>
             <SettingsDetails
               school={school}
               settings={settings}
               actor={actor}
-              secretConfigured={secretConfigured}
             />
-            <Card><CardHeader><CardTitle>{t('settings.backup')}</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm text-muted-foreground">{t('settings.backupHint')}</p><p className="text-xs text-muted-foreground">{t('settings.lastBackup')}: {settings?.lastBackupAt ? formatDateTime(settings.lastBackupAt, language) : '—'}</p><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" loading={busy} disabled={!can('BACKUP_MANAGE')} onClick={() => void makeBackup('local')}><HardDriveDownload className="size-4" />{t('settings.createBackup')}</Button><Button variant="outline" size="sm" disabled={!can('BACKUP_MANAGE')} onClick={() => setRestoreOpen(true)}><Upload className="size-4" />{t('settings.restoreBackup')}</Button></div></CardContent></Card>
+            <Card><CardHeader><CardTitle>{t('settings.backup')}</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm text-muted-foreground">{t('settings.backupHint')}</p><p className="text-xs text-muted-foreground">{t('settings.lastBackup')}: {settings?.lastBackupAt ? formatDateTime(settings.lastBackupAt, language) : '—'}</p><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" loading={busy} disabled={!can('BACKUP_MANAGE')} onClick={() => void makeBackup()}><HardDriveDownload className="size-4" />{t('settings.createBackup')}</Button><Button variant="outline" size="sm" disabled={!can('BACKUP_MANAGE')} onClick={() => setRestoreOpen(true)}><Upload className="size-4" />{t('settings.restoreBackup')}</Button></div></CardContent></Card>
             </>
           ) : (
             <div className="grid gap-4 xl:grid-cols-2">
@@ -617,163 +534,6 @@ export function SettingsPage() {
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm">{t('settings.drive')}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <FormGrid columns={1} className="gap-3">
-                      <Field label={t('settings.driveType')}>
-                        <Select
-                          value={driveType}
-                          onValueChange={(value) =>
-                            setDriveType(value as 'MY_DRIVE' | 'SHARED_DRIVE')
-                          }
-                        >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="MY_DRIVE">{t('settings.myDrive')}</SelectItem>
-                            <SelectItem value="SHARED_DRIVE">
-                              {t('settings.sharedDrive')}
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      {driveType === 'SHARED_DRIVE' ? (
-                        <Field label={t('settings.sharedDriveId')} required>
-                          <Input
-                            value={sharedDriveId}
-                            onChange={(event) => setSharedDriveId(event.target.value)}
-                            placeholder="0AJ…"
-                          />
-                        </Field>
-                      ) : null}
-                      <Field
-                        label={t('settings.clientId')}
-                        description={
-                          clientIdSource === 'env'
-                            ? `Currently using VITE_GOOGLE_CLIENT_ID from .env (…${activeGoogleClientId().slice(-30)}). It takes priority over this field.`
-                            : t('settings.clientIdHint')
-                        }
-                      >
-                        <Input
-                          value={clientId}
-                          onChange={(event) => setClientId(event.target.value)}
-                          placeholder="…apps.googleusercontent.com"
-                        />
-                      </Field>
-                      <Field
-                        label="Google OAuth client secret"
-                        description={
-                          secretConfigured
-                            ? 'A secret is saved for this client. Enter a new value to replace it.'
-                            : 'Required by Google for most client types. Stored encrypted on this device only.'
-                        }
-                      >
-                        <Input
-                          type="password"
-                          autoComplete="off"
-                          value={clientSecret}
-                          onChange={(event) => setClientSecret(event.target.value)}
-                          placeholder="GOCSPX-…"
-                        />
-                      </Field>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label={t('settings.syncInterval')}>
-                          <Input
-                            type="number"
-                            min={30}
-                            max={3600}
-                            value={syncInterval}
-                            onChange={(event) => setSyncInterval(Number(event.target.value) || 120)}
-                          />
-                        </Field>
-                        <label className="flex items-end gap-2 pb-2 text-xs">
-                          <Switch
-                            checked={autoSync}
-                            onCheckedChange={setAutoSync}
-                            disabled={!editable}
-                          />
-                          {t('settings.autoSync')}
-                        </label>
-                      </div>
-                    </FormGrid>
-                    <p className="text-[11px] text-muted-foreground">{t('settings.driveHint')}</p>
-                    <Button
-                      onClick={submitSync}
-                      loading={savingSync}
-                      disabled={!editable}
-                      size="sm"
-                    >
-                      {t('common.saveChanges')}
-                    </Button>
-                  </CardContent>
-                </Card>
-
-                {/* Firebase Firestore Card */}
-                <Card className="border-amber-500/20 bg-amber-500/5">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Flame className="size-5 text-amber-500" />
-                        <CardTitle className="text-sm font-semibold">
-                          Firebase Firestore Centralized Sync
-                        </CardTitle>
-                      </div>
-                      {isFirebaseActive ? (
-                        <Badge variant="success" className="gap-1">
-                          Connected
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-muted-foreground">
-                          Standby / Offline
-                        </Badge>
-                      )}
-                    </div>
-                    <CardDescription className="text-xs">
-                      Firestore centralizes student, class, teacher, attendance, and exam score data
-                      in real time across all online users.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {firebaseConfig?.projectId ? (
-                      <div className="rounded-lg border bg-card p-3 text-xs space-y-1">
-                        <p className="text-muted-foreground">Connected Firebase Project:</p>
-                        <p className="font-mono font-medium">{firebaseConfig.projectId}</p>
-                      </div>
-                    ) : null}
-
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <Button
-                        size="sm"
-                        onClick={() => void handleMigrateToFirestore()}
-                        loading={migratingFirebase}
-                        className="gap-1.5"
-                      >
-                        <RefreshCw className="size-3.5" />
-                        <span>Migrate All Local Data to Firestore</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setCustomFirebase({
-                            apiKey: firebaseConfig?.apiKey ?? '',
-                            projectId: firebaseConfig?.projectId ?? '',
-                            authDomain: firebaseConfig?.authDomain ?? '',
-                          });
-                          setFirebaseDialogOpen(true);
-                        }}
-                      >
-                        {firebaseConfig?.projectId
-                          ? 'Configure Project'
-                          : 'Connect Firebase Project'}
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
               </div>
 
               <Card>
@@ -850,22 +610,12 @@ export function SettingsPage() {
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
-                      onClick={() => void makeBackup('local')}
+                      onClick={() => void makeBackup()}
                       loading={busy}
                       disabled={!can('BACKUP_MANAGE')}
                     >
                       <HardDriveDownload className="size-3.5" />
                       {t('settings.createBackup')} (.db.enc)
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void makeBackup('drive')}
-                      loading={busy}
-                      disabled={!can('BACKUP_MANAGE')}
-                    >
-                      <UploadCloud className="size-3.5" />
-                      Save Encrypted DB to Drive
                     </Button>
                     <Button
                       size="sm"
@@ -891,20 +641,6 @@ export function SettingsPage() {
                       {t('common.device')}: {runtimeInfo().deviceId.slice(0, 8)}
                     </Badge>
                   </div>
-                  {students.length === 0 ? (
-                    <div className="rounded-md border border-dashed p-2.5">
-                      <p className="text-[11px] text-muted-foreground">{t('setup.demoDataHint')}</p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="mt-2"
-                        onClick={() => setDemoOpen(true)}
-                        loading={busy}
-                      >
-                        {t('setup.demoData')}
-                      </Button>
-                    </div>
-                  ) : null}
                 </CardContent>
               </Card>
             </div>
@@ -923,17 +659,6 @@ export function SettingsPage() {
           <PermissionsViewTab />
         </TabsContent>
       </Tabs>
-
-      <ConfirmDialog
-        open={demoOpen}
-        onOpenChange={setDemoOpen}
-        title={t('setup.demoData')}
-        description={t('setup.demoDataHint')}
-        confirmLabel={t('common.confirm')}
-        cancelLabel={t('common.cancel')}
-        destructive={false}
-        onConfirm={loadDemo}
-      />
 
       <Dialog
         open={restoreOpen}
@@ -981,53 +706,6 @@ export function SettingsPage() {
             >
               {t('common.confirm')}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={firebaseDialogOpen} onOpenChange={setFirebaseDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Flame className="size-5 text-amber-500" />
-              <span>Connect Firebase Project</span>
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2 text-sm">
-            <p className="text-xs text-muted-foreground">
-              Enter your Firebase project credentials from the Firebase Console (Project Settings →
-              Web Apps).
-            </p>
-            <Field label="Firebase Project ID" required>
-              <Input
-                value={customFirebase.projectId}
-                onChange={(e) =>
-                  setCustomFirebase((prev) => ({ ...prev, projectId: e.target.value }))
-                }
-                placeholder="e.g. donbosco-school-app"
-              />
-            </Field>
-            <Field label="Firebase Web API Key" required>
-              <Input
-                value={customFirebase.apiKey}
-                onChange={(e) => setCustomFirebase((prev) => ({ ...prev, apiKey: e.target.value }))}
-                placeholder="AIzaSy…"
-              />
-            </Field>
-            <Field label="Auth Domain (optional)">
-              <Input
-                value={customFirebase.authDomain}
-                onChange={(e) =>
-                  setCustomFirebase((prev) => ({ ...prev, authDomain: e.target.value }))
-                }
-                placeholder="e.g. donbosco-school-app.firebaseapp.com"
-              />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setFirebaseDialogOpen(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={handleSaveFirebaseConfig}>{t('common.saveChanges')}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

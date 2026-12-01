@@ -93,6 +93,10 @@ export function calendarEventsOn(
   });
 }
 
+export function isSchoolWeekday(school: SchoolProfile | null, weekday: number): boolean {
+  return school?.schoolDays.includes(weekday) ?? false;
+}
+
 /**
  * A date is an expected school day when it is a configured school weekday and
  * no closure applies. Make-up days re-enable a closed day.
@@ -110,7 +114,7 @@ export function isExpectedSchoolDay(
     ['PUBLIC_HOLIDAY', 'SCHOOL_VACATION', 'SEMESTER_BREAK', 'SPECIAL_CLOSURE'].includes(event.type),
   );
   if (closure) return false;
-  return school.schoolDays.includes(isoWeekday(date));
+  return isSchoolWeekday(school, isoWeekday(date));
 }
 
 /** Counts expected school days between two dates (inclusive). */
@@ -451,7 +455,7 @@ export function validateRecord(ctx: RuleContext, db: DatasetAccessor): void {
         )
           fail('schedule.teacherSubject', 'Choose a subject configured in this teacher’s profile.');
       }
-      if (!school?.schoolDays.includes(entry.dayOfWeek)) {
+      if (!isSchoolWeekday(school, entry.dayOfWeek)) {
         fail(
           'schedule.day',
           'That weekday is not part of the configured school week. Update the school week in Settings if needed.',

@@ -46,5 +46,5 @@ export async function saveClassAssessmentPeriods(
     updatedBy: db.actor!.id,
     lastDeviceId: db.deviceId,
   });
-  await db.commit('classes', record, 'update', { previous: current, enqueue: true });
+  await db.commit('classes', record, 'update', { previous: current, audit: true });
 }

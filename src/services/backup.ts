@@ -37,11 +37,13 @@ async function collectPaths(store: FileStore): Promise<string[]> {
   const paths = new Set<string>();
   const add = (list: string[]) => list.forEach((path) => paths.add(path));
 
-  add(await store.list('meta'));
+  add((await store.list('meta')).filter((path) =>
+    !['meta/outbox.json', 'meta/sync.json', 'meta/conflicts.json', 'meta/oauth.json'].includes(path) &&
+    !path.startsWith('meta/base/'),
+  ));
   add(await store.list('cache/files'));
   for (const collection of COLLECTION_NAMES) {
     add(await store.list(`records/${collection}`));
-    add(await store.list(`meta/base/${collection}`));
   }
   return [...paths].sort();
 }
@@ -143,23 +145,4 @@ export function downloadBackup(blob: Blob, fileName: string): void {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
-
-export async function uploadBackupToDrive(
-  store: FileStore,
-  options: { appVersion: string; deviceId: string },
-): Promise<{ fileName: string; bytes: number }> {
-  const { getDrive } = await import('@/services/runtime');
-  const drive = getDrive();
-  if (!drive) throw new Error('Google Drive is not connected.');
-  const { blob, result } = await createBackup(store, options);
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const fileName = `${result.fileName.replace(/\.smsbackup$/, '')}.db.enc`;
-  await drive.uploadBinary({
-    folderKey: 'backups',
-    fileName,
-    mimeType: 'application/octet-stream',
-    bytes,
-  });
-  return { fileName, bytes: bytes.byteLength };
 }

@@ -1,7 +1,8 @@
 import { classLabel } from '@/lib/school-labels';
 import { gradeLabel } from '@/lib/school-labels';
-import { khmerLunarDate, khmerDigits, khmerGregorianDate } from '@/lib/khmer-calendar';
-import { calendarEventsOn, isExpectedSchoolDay } from '@/services/db/rules';
+import { cambodianHolidays, cambodianHolidaysOn } from '@/lib/cambodian-holidays';
+import { calendarMonthCells, khmerLunarDate, khmerDigits, khmerGregorianDate } from '@/lib/khmer-calendar';
+import { calendarEventsOn, isExpectedSchoolDay, isSchoolWeekday } from '@/services/db/rules';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Pencil } from 'lucide-react';
@@ -88,22 +89,12 @@ export function CalendarPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<EntityOf<'calendarEvents'> | null>(null);
   const [selectedDate, setSelectedDate] = useState(today);
+  const isWeeklyDayOff = (date: string) => Boolean(school) && !isSchoolWeekday(school, isoWeekday(date));
 
   const monthStart = parseDateOnly(cursor);
   const year = monthStart.getFullYear();
   const month = monthStart.getMonth();
-  const firstWeekday = isoWeekday(cursor);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const leading = firstWeekday - 1;
-
-  const cells = useMemo(() => {
-    const items: (string | null)[] = Array.from({ length: leading }, () => null);
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      items.push(`${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
-    }
-    while (items.length % 7 !== 0) items.push(null);
-    return items;
-  }, [leading, daysInMonth, year, month]);
+  const cells = calendarMonthCells(cursor);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, EntityOf<'calendarEvents'>[]>();
@@ -123,7 +114,14 @@ export function CalendarPage() {
 
   const upcoming = useMemo(
     () =>
-      events
+      [
+        ...events,
+        ...cambodianHolidays.map((holiday) => ({
+          ...holiday,
+          id: `national-${holiday.startDate}-${holiday.titleEn}`,
+          type: 'PUBLIC_HOLIDAY' as const,
+        })),
+      ]
         .filter((event) => event.endDate >= today)
         .sort((a, b) => a.startDate.localeCompare(b.startDate))
         .slice(0, 8),
@@ -195,7 +193,10 @@ export function CalendarPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setCursor(`${today.slice(0, 7)}-01`)}
+                onClick={() => {
+                  setSelectedDate(today);
+                  setCursor(`${today.slice(0, 7)}-01`);
+                }}
               >
                 {t('common.today')}
               </Button>
@@ -223,7 +224,15 @@ export function CalendarPage() {
                   return (
                     <div key={`empty-${index}`} className="min-h-[72px] rounded-md bg-muted/20" />
                   );
-                const dayEvents = eventsByDate.get(date) ?? [];
+                const holidays = cambodianHolidaysOn(date);
+                const dayEvents = [
+                  ...holidays.map((holiday) => ({
+                    ...holiday,
+                    id: `national-${holiday.titleEn}`,
+                    type: 'PUBLIC_HOLIDAY' as const,
+                  })),
+                  ...(eventsByDate.get(date) ?? []),
+                ];
                 const isSchoolDay = isExpectedSchoolDay(date, school, events, calendarScope);
                 const closure =
                   calendarEventsOn(events, date, calendarScope).some((event) =>
@@ -239,12 +248,15 @@ export function CalendarPage() {
                     key={date}
                     type="button"
                     onClick={() => setSelectedDate(date)}
+                    aria-pressed={date === selectedDate}
+                    aria-current={date === today ? 'date' : undefined}
                     className={cn(
                       'min-h-[108px] rounded-lg border p-2 text-left align-top transition-colors hover:border-primary/40',
                       date === today && 'border-primary ring-1 ring-primary/30',
                       date === selectedDate && 'ring-2 ring-primary',
                       !isSchoolDay && 'bg-muted/30',
-                      closure && 'bg-destructive/5',
+                      isWeeklyDayOff(date) && 'border-b-2 border-b-muted-foreground',
+                      (closure || holidays.length > 0) && 'bg-destructive/5',
                     )}
                   >
                     <span
@@ -267,6 +279,7 @@ export function CalendarPage() {
                     >
                       {t(isSchoolDay ? 'calendar.schoolDay' : 'calendar.offDay')}
                     </span>
+                    {isWeeklyDayOff(date) ? <span className="sr-only">{t('calendar.weeklyDayOff')}</span> : null}
                     <div className="mt-1 space-y-0.5">
                       {dayEvents.slice(0, 2).map((event) => (
                         <span
@@ -295,12 +308,12 @@ export function CalendarPage() {
                 {t('calendar.schoolDay')}
               </span>
               <span className="flex items-center gap-1">
-                <span className="size-2.5 rounded-sm bg-muted" />
-                {t('calendar.offDay')}
+                <span className="size-2.5 rounded-sm border-b-2 border-muted-foreground bg-muted" />
+                {t('calendar.weeklyDayOff')}
               </span>
               <span className="flex items-center gap-1">
                 <span className="size-2.5 rounded-sm bg-destructive/30" />
-                {t('calendar.closure')}
+                {t('calendar.closure')} / {t('calendar.publicHoliday')}
               </span>
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">{t('calendar.khmerLunarHint')}</p>
@@ -333,6 +346,13 @@ export function CalendarPage() {
                     : 'calendar.offDay',
                 )}
               </Badge>
+              {isWeeklyDayOff(selectedDate) ? <p className="text-xs text-muted-foreground">{t('calendar.weeklyDayOff')}</p> : null}
+              {cambodianHolidaysOn(selectedDate).map((holiday) => (
+                <div key={holiday.titleEn} className="rounded-lg border border-destructive/30 p-3">
+                  <p className="text-sm font-medium">{language === 'km' ? holiday.titleKm : holiday.titleEn}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t('calendar.publicHoliday')}</p>
+                </div>
+              ))}
               {(eventsByDate.get(selectedDate) ?? []).map((event) => (
                 <div key={event.id} className="rounded-lg border p-3">
                   <p className="text-sm font-medium">

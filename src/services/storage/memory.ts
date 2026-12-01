@@ -5,7 +5,7 @@ import {
   tempPathFor,
 } from './types';
 
-/** Deterministic, dependency-free store for unit tests and the sync harness. */
+/** Deterministic, dependency-free store for unit tests. */
 export class MemoryFileStore implements FileStore {
   readonly kind = 'memory' as const;
   private readonly files = new Map<string, Uint8Array>();

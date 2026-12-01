@@ -25,7 +25,6 @@ const CalendarPage = lazy(() => import('@/modules/calendars/calendar-page').then
 const AcademicYearsPage = lazy(() => import('@/modules/academic-years/academic-years-page').then((m) => ({ default: m.AcademicYearsPage })));
 const YearEndPage = lazy(() => import('@/modules/year-end/year-end-page').then((m) => ({ default: m.YearEndPage })));
 const ReportsPage = lazy(() => import('@/modules/reports/reports-page').then((m) => ({ default: m.ReportsPage })));
-const SyncPage = lazy(() => import('@/modules/sync/sync-page').then((m) => ({ default: m.SyncPage })));
 const AuditPage = lazy(() => import('@/modules/audit/audit-page').then((m) => ({ default: m.AuditPage })));
 const SettingsPage = lazy(() => import('@/modules/settings/settings-page').then((m) => ({ default: m.SettingsPage })));
 const FilesPage = lazy(() => import('@/modules/files/files-page').then((m) => ({ default: m.FilesPage })));
@@ -63,7 +62,6 @@ export const routes: RouteObject[] = [
     { path: 'academic-years', element: <Screen><RequirePermission permission="ACADEMIC_YEAR_VIEW"><AcademicYearsPage /></RequirePermission></Screen> },
     { path: 'year-end', element: <Screen><RequirePermission permission="ACADEMIC_YEAR_VIEW"><YearEndPage /></RequirePermission></Screen> },
     { path: 'reports', element: <Screen><RequirePermission permission="REPORT_VIEW"><ReportsPage /></RequirePermission></Screen> },
-    { path: 'sync', element: <Screen><RequirePermission permission="SYNC_VIEW"><SyncPage /></RequirePermission></Screen> },
     { path: 'audit', element: <Screen><RequirePermission permission="AUDIT_VIEW"><AuditPage /></RequirePermission></Screen> },
     { path: 'settings', element: <Screen><RequirePermission anyOf={['SETTINGS_MANAGE', 'STAFF_VIEW', 'USER_VIEW', 'PERMISSION_MANAGE']}><SettingsPage /></RequirePermission></Screen> },
     { path: 'users', element: <Navigate to='/settings?tab=users' replace /> },

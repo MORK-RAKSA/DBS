@@ -1,7 +1,7 @@
 import { gradeLabel, classLabel } from '@/lib/school-labels';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, CheckCircle2, CloudUpload, GraduationCap, Play, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, HardDriveDownload, GraduationCap, Play, ShieldCheck } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { EmptyState } from '@/components/feedback/empty-state';
 import { useAcademicYears, useClassesForYear, useCurrentAcademicYear, useStudentRows } from '@/hooks/use-data';
 import { usePermissions } from '@/hooks/use-permissions';
 import { getDb, getStore, runtimeInfo } from '@/services/runtime';
-import { uploadBackupToDrive } from '@/services/backup';
+import { createBackup, downloadBackup } from '@/services/backup';
 import { applyYearEnd, type YearEndDraftDecision } from '@/services/year-end';
 import { GRADES } from '@/lib/constants';
 import { cn, errorMessage } from '@/lib/utils';
@@ -42,22 +42,21 @@ export function YearEndPage() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
-  const [backupVerified, setBackupVerified] = useState(false);
+  const [backupPrepared, setBackupPrepared] = useState(false);
   const [adminConfirmed, setAdminConfirmed] = useState(false);
 
-  async function handleBackupToDrive() {
+  async function handleLocalBackup() {
     setBackingUp(true);
     try {
       const store = getStore();
       const info = runtimeInfo();
-      const res = await uploadBackupToDrive(store, {
+      const { blob, result } = await createBackup(store, {
         appVersion: '1.0.0',
         deviceId: info.deviceId,
       });
-      setBackupVerified(true);
-      toast.success(
-        `Year records backed up and verified in Google Drive: backups/${res.fileName.replace(/\.smsbackup$/, '')}.db.enc`,
-      );
+      downloadBackup(blob, result.fileName.replace(/\.smsbackup$/, '.db.enc'));
+      setBackupPrepared(true);
+      toast.success(t('settings.createBackup'));
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -160,17 +159,17 @@ export function YearEndPage() {
     <div>
       <PageHeader title={t('yearEnd.title')} subtitle={t('yearEnd.subtitle')} />
 
-      {/* Google Drive Backup Verification Card */}
+      {/* Local Encrypted Backup Card */}
       <Card className="mb-4 border-primary/20 bg-primary/5">
         <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <ShieldCheck className="size-5 text-primary" />
-              <h3 className="text-sm font-semibold">Google Drive Backup Verification</h3>
-              {backupVerified ? (
+              <h3 className="text-sm font-semibold">Local Encrypted Backup</h3>
+              {backupPrepared ? (
                 <Badge variant="success" className="gap-1">
                   <CheckCircle2 className="size-3" />
-                  Verified
+                  Prepared
                 </Badge>
               ) : (
                 <Badge variant="outline" className="text-warning border-warning/40">
@@ -179,18 +178,18 @@ export function YearEndPage() {
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Before archiving historical records (attendance, examination scores, and schedules), verify a complete encrypted backup to Google Drive. Student and teacher profiles will remain accessible.
+              Before archiving historical records (attendance, examination scores, and schedules), download an encrypted backup. Student and teacher profiles will remain accessible.
             </p>
           </div>
           <Button
-            variant={backupVerified ? 'outline' : 'default'}
+            variant={backupPrepared ? 'outline' : 'default'}
             size="sm"
-            onClick={() => void handleBackupToDrive()}
+            onClick={() => void handleLocalBackup()}
             loading={backingUp}
             className="shrink-0 gap-1.5"
           >
-            <CloudUpload className="size-4" />
-            {backupVerified ? 'Re-verify Backup' : 'Back up to Google Drive'}
+            <HardDriveDownload className="size-4" />
+            {backupPrepared ? 'Download Backup Again' : 'Download Encrypted Backup'}
           </Button>
         </CardContent>
       </Card>
@@ -420,12 +419,12 @@ export function YearEndPage() {
                   className="mt-0.5"
                 />
                 <span className="leading-tight font-medium">
-                  I confirm that the backup has been verified to Google Drive and authorize archiving attendance, scores, and schedules for this year.
+                  I have saved the local backup and authorize archiving attendance, scores, and schedules for this year.
                 </span>
               </label>
-              {!backupVerified ? (
+              {!backupPrepared ? (
                 <p className="text-[11px] text-amber-600 dark:text-amber-400 pl-6">
-                  Tip: It is recommended to click "Back up to Google Drive" above before proceeding.
+                  Tip: It is recommended to click "Download Encrypted Backup" above before proceeding.
                 </p>
               ) : null}
             </div>

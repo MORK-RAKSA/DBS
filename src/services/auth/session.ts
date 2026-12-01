@@ -8,7 +8,6 @@ import { roleSchema, type Role } from '@/types/domain';
 const SESSION_PATH = 'meta/session.json';
 const SESSION_AAD = 'auth:session';
 const TOKEN_PATH = 'meta/oauth.json';
-const TOKEN_AAD = 'auth:tokens';
 
 export const sessionSchema = z.object({
   userId: z.string().uuid(),
@@ -23,15 +22,6 @@ export const sessionSchema = z.object({
   authMethod: z.enum(['GOOGLE', 'EVALUATION', 'PASSWORD']),
 });
 export type SessionRecord = z.infer<typeof sessionSchema>;
-
-const tokenSchema = z.object({
-  accessToken: z.string(),
-  refreshToken: z.string().nullable(),
-  expiresAt: z.number().int(),
-  scope: z.string(),
-  tokenType: z.string(),
-});
-export type StoredToken = z.infer<typeof tokenSchema>;
 
 export async function saveSession(store: FileStore, session: SessionRecord): Promise<void> {
   const sealed = await sealJson(SESSION_AAD, session);
@@ -48,18 +38,6 @@ export async function loadSession(store: FileStore): Promise<SessionRecord | nul
 export async function clearSession(store: FileStore): Promise<void> {
   await store.writeText(SESSION_PATH, '');
   await store.writeText(TOKEN_PATH, '');
-}
-
-export async function saveTokens(store: FileStore, token: StoredToken): Promise<void> {
-  const sealed = await sealJson(TOKEN_AAD, token);
-  await store.writeText(TOKEN_PATH, sealed);
-}
-
-export async function loadTokens(store: FileStore): Promise<StoredToken | null> {
-  const raw = await store.readText(TOKEN_PATH);
-  const parsed = await openJson<StoredToken | null>(TOKEN_AAD, raw, null);
-  const result = tokenSchema.safeParse(parsed);
-  return result.success ? result.data : null;
 }
 
 export function sessionToActor(session: SessionRecord): Actor {

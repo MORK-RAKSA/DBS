@@ -7,21 +7,15 @@ import {
   SCHEMA_VERSION,
   type AnyRecord,
   type CollectionName,
-  type ConflictRecord,
   type EntityOf,
   type SchoolProfile,
-  type SyncOp,
-  type SyncState,
 } from '@/types/domain';
 import {
-  openJson,
   openRecord,
-  sealJson,
   sealRecord,
   type SealedRecord,
 } from '@/services/crypto/vault';
 import type { FileStore } from '@/services/storage';
-import { SyncOutbox } from '@/services/sync/outbox';
 import { AppError } from './errors';
 import {
   createRepositories,
@@ -31,7 +25,6 @@ import {
 } from './repository';
 import { validateRecord, type RuleAction } from './rules';
 import { describeEntity } from './audit';
-import { syncRecordToFirestore } from '@/services/firebase/firestore';
 
 const sealedEnvelopeSchema = z.object({
   v: z.literal(1),
@@ -42,11 +35,6 @@ const sealedEnvelopeSchema = z.object({
   deleted: z.boolean(),
   cipher: z.object({ iv: z.string(), data: z.string() }),
 });
-
-const SYNC_STATE_PATH = 'meta/sync.json';
-const CONFLICTS_PATH = 'meta/conflicts.json';
-const SYNC_AAD = 'sync:state';
-const CONFLICTS_AAD = 'sync:conflicts';
 
 export interface LoadDiagnostic {
   collection: CollectionName | 'meta';
@@ -65,19 +53,15 @@ export function recordPath(collection: string, id: string): string {
  * - atomic writes via the storage adapter
  * - schema validation at every boundary
  * - tombstones for deletion
- * - outbox + per-record `syncedRevision` so a crash cannot lose a write
  */
 export class SchoolDatabase implements RepositoryHost {
   readonly deviceId: string;
-  readonly outbox: SyncOutbox;
   readonly repos: RepositoryMap;
   actor: Actor | null = null;
   systemMode = false;
   version = 0;
   initialized = false;
   diagnostics: LoadDiagnostic[] = [];
-  syncState: SyncState;
-  conflicts: ConflictRecord[] = [];
   private store!: FileStore;
   private data = new Map<CollectionName, Map<string, AnyRecord>>();
   private listeners = new Set<() => void>();
@@ -86,27 +70,6 @@ export class SchoolDatabase implements RepositoryHost {
 
   constructor(deviceId: string, store?: FileStore) {
     this.deviceId = deviceId;
-    this.syncState = {
-      lastSyncAt: null,
-      lastPushAt: null,
-      lastPullAt: null,
-      drivePageToken: null,
-      driveChangesToken: null,
-      status: 'OFFLINE',
-      lastError: '',
-      conflictCount: 0,
-      pendingCount: 0,
-      rootFolderId: null,
-      folderIds: {},
-      retryCount: 0,
-    };
-    this.outbox = new SyncOutbox(
-      // The store is attached during init; outbox operations only run afterwards.
-      {
-        readText: (path) => this.requireStore().readText(path),
-        writeText: (path, contents) => this.requireStore().writeText(path, contents),
-      } as FileStore,
-    );
     this.repos = createRepositories(this);
     if (store) this.store = store;
   }
@@ -130,9 +93,6 @@ export class SchoolDatabase implements RepositoryHost {
     for (const name of COLLECTION_NAMES) {
       await this.loadCollection(name);
     }
-    await this.outbox.load();
-    await this.loadSyncMeta();
-    await this.rebuildOutbox();
     this.initialized = true;
     this.bump();
   }
@@ -146,7 +106,7 @@ export class SchoolDatabase implements RepositoryHost {
       const fileName = file.split('/').pop() ?? file;
       try {
         const raw = await this.store.readText(file);
-        if (!raw) continue;
+        if (!raw) throw new Error('The record file is empty.');
         const envelope = sealedEnvelopeSchema.parse(JSON.parse(raw));
         if (envelope.collection !== collection) {
           throw new Error('Envelope collection mismatch');
@@ -187,57 +147,9 @@ export class SchoolDatabase implements RepositoryHost {
     }
   }
 
-  private async loadSyncMeta(): Promise<void> {
-    const raw = await this.store.readText(SYNC_STATE_PATH);
-    this.syncState = await openJson<SyncState>(SYNC_AAD, raw, this.syncState);
-    const conflictsRaw = await this.store.readText(CONFLICTS_PATH);
-    const conflicts = await openJson<ConflictRecord[]>(CONFLICTS_AAD, conflictsRaw, []);
-    this.conflicts = Array.isArray(conflicts) ? conflicts : [];
-    this.syncState.conflictCount = this.conflicts.filter((c) => !c.resolvedAt).length;
-    this.syncState.pendingCount = this.outbox.pendingCount();
-  }
-
-  /** Re-creates operations lost by a interrupted journal write. */
-  private async rebuildOutbox(): Promise<number> {
-    const candidates: {
-      entityType: string;
-      entityId: string;
-      op: Parameters<SyncOutbox['enqueue']>[0];
-    }[] = [];
-    for (const name of COLLECTION_NAMES) {
-      for (const record of this.data.get(name)?.values() ?? []) {
-        if (record.previewBatchId) continue;
-        const meta = record as { revision: number; syncedRevision?: number };
-        if (meta.revision > (meta.syncedRevision ?? 0)) {
-          const sealed = await sealRecord(name, record as never);
-          candidates.push({
-            entityType: name,
-            entityId: record.id,
-            op: {
-              opId: uuid(),
-              entityType: name,
-              entityId: record.id,
-              baseRevision: meta.syncedRevision ?? 0,
-              payload: JSON.stringify(sealed),
-              action: record.deleted ? 'DELETE' : 'UPSERT',
-              createdAt: nowIso(),
-              attempts: 0,
-              lastError: '',
-              status: 'PENDING',
-              nextAttemptAt: null,
-            },
-          });
-        }
-      }
-    }
-    const added = await this.outbox.rebuildFrom(candidates);
-    this.syncState.pendingCount = this.outbox.pendingCount();
-    return added;
-  }
-
   /* --------------------------------------------------------------- reads */
 
-  /** Raw, permission-free access used by domain rules and sync internals. */
+  /** Raw, permission-free access used by domain rules and backup utilities. */
   list<K extends CollectionName>(name: K): EntityOf<K>[] {
     return [...(this.data.get(name)?.values() ?? [])] as EntityOf<K>[];
   }
@@ -316,7 +228,7 @@ export class SchoolDatabase implements RepositoryHost {
     collection: K,
     record: EntityOf<K>,
     action: RuleAction,
-    options: { previous?: EntityOf<K>; enqueue: boolean },
+    options: { previous?: EntityOf<K>; audit: boolean },
   ): Promise<void> {
     await this.lock(collection, async () => {
       const previous = options.previous ?? this.read(collection, record.id);
@@ -332,29 +244,11 @@ export class SchoolDatabase implements RepositoryHost {
       const sealed = await sealRecord(collection, record as never);
       const serialized = JSON.stringify(sealed);
       await this.requireStore().writeText(recordPath(collection, record.id), serialized);
-      if (options.enqueue && !record.previewBatchId) {
-        await this.outbox.enqueue({
-          opId: uuid(),
-          entityType: collection,
-          entityId: record.id,
-          baseRevision: (previous as { syncedRevision?: number } | undefined)?.syncedRevision ?? 0,
-          payload: serialized,
-          action: record.deleted ? 'DELETE' : 'UPSERT',
-          createdAt: nowIso(),
-          attempts: 0,
-          lastError: '',
-          status: 'PENDING',
-          nextAttemptAt: null,
-        });
-      }
       const target = this.data.get(collection);
       if (!target) throw new AppError('Unknown collection.', 'STORAGE');
       target.set(record.id, record as AnyRecord);
-      this.syncState.pendingCount = this.outbox.pendingCount();
       this.bump();
-      if (!record.previewBatchId)
-        void syncRecordToFirestore(collection, record as AnyRecord).catch(() => undefined);
-      if (collection !== 'auditEvents' && options.enqueue && !record.previewBatchId) {
+      if (collection !== 'auditEvents' && options.audit && !record.previewBatchId) {
         await this.appendAudit({
           action: action.toUpperCase(),
           entityType: collection,
@@ -372,7 +266,7 @@ export class SchoolDatabase implements RepositoryHost {
       action: RuleAction;
       previous?: EntityOf<K>;
     }[],
-    options: { enqueue: boolean },
+    options: { audit: boolean },
   ): Promise<void> {
     if (entries.length === 0) return;
     await this.lock(collection, async () => {
@@ -380,7 +274,6 @@ export class SchoolDatabase implements RepositoryHost {
       if (!target) throw new AppError('Unknown collection.', 'STORAGE');
       const store = this.requireStore();
 
-      const opsToEnqueue: SyncOp[] = [];
       const prepared: { record: EntityOf<K>; serialized: string }[] = [];
 
       for (const entry of entries) {
@@ -398,22 +291,6 @@ export class SchoolDatabase implements RepositoryHost {
         const serialized = JSON.stringify(sealed);
         prepared.push({ record, serialized });
         target.set(record.id, record as AnyRecord);
-
-        if (options.enqueue && !record.previewBatchId) {
-          opsToEnqueue.push({
-            opId: uuid(),
-            entityType: collection,
-            entityId: record.id,
-            baseRevision: (previous as { syncedRevision?: number } | undefined)?.syncedRevision ?? 0,
-            payload: serialized,
-            action: record.deleted ? 'DELETE' : 'UPSERT',
-            createdAt: nowIso(),
-            attempts: 0,
-            lastError: '',
-            status: 'PENDING',
-            nextAttemptAt: null,
-          });
-        }
       }
 
       // Write record files in parallel chunks of 50 for rapid I/O throughput
@@ -427,15 +304,9 @@ export class SchoolDatabase implements RepositoryHost {
         );
       }
 
-      // Enqueue to outbox in a single durable write
-      if (opsToEnqueue.length > 0) {
-        await this.outbox.enqueueMany(opsToEnqueue);
-      }
-
-      this.syncState.pendingCount = this.outbox.pendingCount();
       this.bump();
 
-      if (collection !== 'auditEvents' && options.enqueue) {
+      if (collection !== 'auditEvents' && options.audit) {
         await this.appendAudit({
           action: 'BULK_IMPORT',
           entityType: collection,
@@ -478,135 +349,7 @@ export class SchoolDatabase implements RepositoryHost {
     };
     const parsed = COLLECTIONS.auditEvents.safeParse(audit);
     if (!parsed.success) return;
-    await this.commit('auditEvents', parsed.data, 'create', { enqueue: true });
-  }
-
-  /** Writes a remote record locally without enqueueing an outbox operation. */
-  async applyRemote<K extends CollectionName>(
-    collection: K,
-    record: EntityOf<K>,
-    options: { writeBase?: boolean } = {},
-  ): Promise<void> {
-    await this.lock(collection, async () => {
-      const sealed = await sealRecord(collection, record as never);
-      await this.requireStore().writeText(
-        recordPath(collection, record.id),
-        JSON.stringify(sealed),
-      );
-      const target = this.data.get(collection);
-      target?.set(record.id, record as AnyRecord);
-      await this.outbox.removeFor(collection, record.id);
-      if (options.writeBase !== false) {
-        await this.writeBase(collection, record as AnyRecord);
-      }
-      this.syncState.pendingCount = this.outbox.pendingCount();
-      this.bump();
-    });
-  }
-
-  /** Confirms a pushed op; the record no longer counts as dirty. */
-  async markSynced<K extends CollectionName>(
-    collection: K,
-    id: string,
-    revision: number,
-    opId?: string,
-  ): Promise<void> {
-    await this.lock(collection, async () => {
-      const record = this.read(collection, id);
-      if (!record) return;
-      if (record.revision === revision) {
-        if (record.syncedRevision !== revision) {
-          const updated = { ...record, syncedRevision: revision } as EntityOf<K>;
-          const sealed = await sealRecord(collection, updated as never);
-          await this.requireStore().writeText(recordPath(collection, id), JSON.stringify(sealed));
-          const target = this.data.get(collection);
-          target?.set(id, updated as AnyRecord);
-          await this.writeBase(collection, updated as AnyRecord);
-          this.bump();
-        } else {
-          await this.writeBase(collection, record as AnyRecord);
-        }
-      }
-      if (opId && record.revision === revision) {
-        await this.outbox.remove(opId);
-      }
-      this.syncState.pendingCount = this.outbox.pendingCount();
-    });
-  }
-
-  /* ------------------------------------------------------ sync base state */
-
-  private basePath(collection: string, id: string): string {
-    return `meta/base/${collection}/${id}.json`;
-  }
-
-  private baseAad(collection: string, id: string): string {
-    return `base:${collection}:${id}`;
-  }
-
-  /** Last successfully synchronized version, used for three-way merges. */
-  async readBase(collection: CollectionName, id: string): Promise<AnyRecord | null> {
-    const raw = await this.requireStore().readText(this.basePath(collection, id));
-    return openJson<AnyRecord | null>(this.baseAad(collection, id), raw, null);
-  }
-
-  async writeBase(collection: CollectionName, record: AnyRecord): Promise<void> {
-    const sealed = await sealJson(this.baseAad(collection, record.id), record);
-    await this.requireStore().writeText(this.basePath(collection, record.id), sealed);
-  }
-
-  /** Queues the current record for upload (used by conflict resolution). */
-  async queueForSync(collection: CollectionName, id: string, baseRevision: number): Promise<void> {
-    const record = this.read(collection, id);
-    if (!record || record.previewBatchId) return;
-    const sealed = await sealRecord(collection, record as never);
-    await this.outbox.enqueue({
-      opId: uuid(),
-      entityType: collection,
-      entityId: id,
-      baseRevision,
-      payload: JSON.stringify(sealed),
-      action: record.deleted ? 'DELETE' : 'UPSERT',
-      createdAt: nowIso(),
-      attempts: 0,
-      lastError: '',
-      status: 'PENDING',
-      nextAttemptAt: null,
-    });
-    this.syncState.pendingCount = this.outbox.pendingCount();
-    this.bump();
-  }
-
-  /* ---------------------------------------------------------------- meta */
-
-  async saveSyncState(patch: Partial<SyncState>): Promise<void> {
-    this.syncState = { ...this.syncState, ...patch };
-    this.syncState.pendingCount = this.outbox.pendingCount();
-    this.syncState.conflictCount = this.conflicts.filter((c) => !c.resolvedAt).length;
-    const sealed = await sealJson(SYNC_AAD, this.syncState);
-    await this.requireStore().writeText(SYNC_STATE_PATH, sealed);
-    this.bump();
-  }
-
-  async saveConflicts(conflicts: ConflictRecord[]): Promise<void> {
-    this.conflicts = conflicts;
-    this.syncState.conflictCount = conflicts.filter((c) => !c.resolvedAt).length;
-    const sealed = await sealJson(CONFLICTS_AAD, conflicts);
-    await this.requireStore().writeText(CONFLICTS_PATH, sealed);
-    this.bump();
-  }
-
-  async addConflict(conflict: ConflictRecord): Promise<void> {
-    const existing = this.conflicts.find(
-      (candidate) =>
-        candidate.entityType === conflict.entityType &&
-        candidate.entityId === conflict.entityId &&
-        !candidate.resolvedAt,
-    );
-    const next = existing
-      ? this.conflicts.map((candidate) => (candidate.id === existing.id ? conflict : candidate))
-      : [...this.conflicts, conflict];
-    await this.saveConflicts(next);
+    await this.commit('auditEvents', parsed.data, 'create', { audit: true });
   }
 
   /* ------------------------------------------------------- backup support */

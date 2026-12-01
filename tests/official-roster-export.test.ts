@@ -1,4 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { setAppLanguage, t } from '@/i18n';
+import { buildReport } from '@/services/reports/report-builder';
+import Papa from 'papaparse';
+import XLSX from 'xlsx-js-style';
 import {
   formatDonBoscoClassBanner,
   formatDonBoscoSchoolHeader,
@@ -8,17 +12,45 @@ import {
   formatKhmerGender,
   buildOfficialRosterCsv,
   createOfficialWorksheet,
+  exportOfficialRosterXlsx,
+  exportOfficialRosterCsv,
+  exportFullSchool,
+  exportCsv,
+  exportXlsx,
   prepareOfficialStudentRosters,
   prepareOfficialSickRosters,
   type OfficialClassRoster,
 } from '@/services/exports/export';
 import { createTestWorkspace, createStudent, createClass, enroll, type TestWorkspace } from './helpers';
 
+async function downloadCsv(runExport: () => void): Promise<string> {
+  const objectUrl = vi.spyOn(URL, 'createObjectURL');
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  try {
+    runExport();
+    const blob = objectUrl.mock.calls.at(-1)?.[0];
+    if (!(blob instanceof Blob)) throw new Error('Expected a CSV download');
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+  } finally {
+    objectUrl.mockRestore();
+    click.mockRestore();
+  }
+}
+
 describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
   let ws: TestWorkspace;
 
   beforeEach(async () => {
     ws = await createTestWorkspace();
+  });
+
+  afterEach(async () => {
+    await setAppLanguage('km');
   });
 
   it('formats school headers and class banners correctly according to Don Bosco template', () => {
@@ -129,7 +161,7 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
 
     expect(lines[0]).toBe('វិទ្យាល័យដុនបូស្កូទឹកថ្លា,,,,,,,,,,');
     expect(lines[1]).toBe('   បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ក  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧,,,,,,,,,,');
-    expect(lines[2]).toBe('No,ID,គោត្តនាម និងនាម,,,,ភេទ,ថ្ងៃខែឆ្នាំកំណើត,,,ផ្សេងៗ');
+    expect(lines[2]).toBe('ល.រ.,អត្តលេខ,គោត្តនាម និងនាម,,,,ភេទ,ថ្ងៃខែឆ្នាំកំណើត,,,ផ្សេងៗ');
     expect(lines[3]).toBe(',,ខ្មែរ,,ឡាតាំង,,,,,,');
     expect(lines[4]).toBe('1,0905,គង់,សុគន្ធបញ្ញា,KONG,SOKUNPANHA,ស,10,មេសា,2009,');
     expect(lines[5]).toBe(',,,,,,,,,,2026-09-26');
@@ -197,7 +229,7 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
     expect(csv).toContain('វិទ្យាល័យដុនបូស្កូទឹកថ្លា');
     expect(csv).toContain('បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ក  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
     expect(csv).toContain('បញ្ជីរាយនាមសិស្ស ថ្នាក់ទី ១២  ˝ ខ  “   ឆ្នាំសិក្សា ២០២៦ - ២០២៧');
-    expect(csv).toContain('No,ID,គោត្តនាម និងនាម,,,,ភេទ,ថ្ងៃខែឆ្នាំកំណើត,,,ផ្សេងៗ');
+    expect(csv).toContain('ល.រ.,អត្តលេខ,គោត្តនាម និងនាម,,,,ភេទ,ថ្ងៃខែឆ្នាំកំណើត,,,ផ្សេងៗ');
     expect(csv).toContain(',,ខ្មែរ,,ឡាតាំង,,,,,,');
     expect(csv).toContain('1,0905,គង់,សុគន្ធបញ្ញា,KONG,SOKUNPANHA,ស,10,មេសា,2009,ឈឺ: ផ្ដាសាយធំ (បានអនុម័ត)');
     expect(csv).toContain('2,2459,កន,រ៉ានីន,KON,RANIN,ប,3,មីនា,2020,');
@@ -266,7 +298,11 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
     expect(rosters[0]!.rows[0]!.dobMonth).toBe('មេសា');
   });
 
-  it('prepares official sick rosters with dedicated sick duration and status columns', async () => {
+  it.each(['km', 'en'] as const)('exports Khmer sick-report headings in the %s app', async (language) => {
+    await setAppLanguage(language);
+    const headings = [
+      'ល.រ.', 'អត្តលេខ', 'មូលហេតុអវត្តមាន', 'ព័ត៌មានវេជ្ជសាស្ត្រ (ដែនកំណត់)', 'បានជូនដំណឹងដល់អាណាព្យាបាល',
+    ];
     const cls = await createClass(ws.db, ws.yearId, {
       gradeNumber: 12,
       label: 'B',
@@ -287,6 +323,7 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
       startDate: '2026-02-10',
       endDate: '2026-02-12',
       reason: 'ផ្ដាសាយធំ',
+      restrictedNotes: 'Follow-up with the nurse',
       approvalStatus: 'APPROVED',
       guardianNotified: true,
       approvalNote: 'Approved by nurse',
@@ -294,15 +331,53 @@ describe('Official Don Bosco Khmer Roster & Sick Report Exporter', () => {
       approvedBy: ws.actor.id,
     });
 
-    const rosters = prepareOfficialSickRosters(ws.db, { classId: cls.id, language: 'km' });
+    const rosters = prepareOfficialSickRosters(ws.db, { classId: cls.id, language });
     expect(rosters.length).toBe(1);
     expect(rosters[0]!.isSickReport).toBe(true);
     expect(rosters[0]!.rows.length).toBe(1);
     expect(rosters[0]!.rows[0]!.id).toBe('0906');
     expect(rosters[0]!.rows[0]!.gender).toBe('ប');
-    expect(rosters[0]!.rows[0]!.sickDuration).toBe('ឈឺ: 10 Feb 2026 ដល់ 12 Feb 2026');
-    expect(rosters[0]!.rows[0]!.statusText).toBe('បានអនុម័ត');
-    expect(rosters[0]!.rows[0]!.remarks).toBe('ផ្ដាសាយធំ');
+    expect(rosters[0]!.rows[0]!.sickDuration).toBe('10 Feb 2026 – 12 Feb 2026');
+    const { uint8Array } = exportOfficialRosterXlsx(rosters, 'sick-report', { autoDownload: false });
+    const workbook = XLSX.read(uint8Array, { type: 'array' });
+    const worksheet = workbook.Sheets[workbook.SheetNames[0]!]!;
+    const headerCells = ['A3', 'B3', 'L3', 'M3', 'N3'];
+    expect(headerCells.map((cell) => worksheet[cell]?.v)).toEqual(headings);
+    expect([worksheet.L5?.v, worksheet.M5?.v, worksheet.N5?.v]).toEqual([
+      'ផ្ដាសាយធំ', 'Follow-up with the nurse', '☑',
+    ]);
+    const csv = await downloadCsv(() => exportOfficialRosterCsv(rosters, 'sick-report'));
+    const csvHeadings = csv.split('\n')[2]!.split(',');
+    expect([0, 1, 11, 12, 13].map((index) => csvHeadings[index])).toEqual(headings);
+    expect(csv).toContain('ផ្ដាសាយធំ,Follow-up with the nurse,☑');
+    expect(csv).not.toContain('Approved by nurse');
+  });
+
+  it.each(['km', 'en'] as const)('keeps general export headings in Khmer in the %s app', async (language) => {
+    await setAppLanguage(language);
+    await createStudent(ws.db, { englishName: 'Unchanged student name' });
+    const report = buildReport(ws.db, {
+      reportId: 'attendanceByDate',
+      filters: { academicYearId: ws.yearId },
+      language,
+      t,
+    });
+    expect(report.columns[0]?.label).toBe(language === 'km' ? 'ថ្ងៃខែឆ្នាំ' : 'Date');
+
+    const csv = Papa.parse<string[]>(await downloadCsv(() => exportCsv(report.columns, report.rows, 'attendance')));
+    const { uint8Array } = exportXlsx([{ name: 'Attendance', ...report }], 'attendance', { autoDownload: false });
+    const xlsx = XLSX.read(uint8Array, { type: 'array' });
+    expect(xlsx.SheetNames).toEqual(['Attendance']);
+    expect(csv.data[0]?.[0]).toBe('ថ្ងៃខែឆ្នាំ');
+    expect(xlsx.Sheets.Attendance?.A1?.v).toBe('ថ្ងៃខែឆ្នាំ');
+
+    const fullSchool = XLSX.read(exportFullSchool(ws.db, { autoDownload: false }).uint8Array, { type: 'array' });
+    for (const name of fullSchool.SheetNames) {
+      const [headings] = XLSX.utils.sheet_to_json<string[]>(fullSchool.Sheets[name]!, { header: 1 });
+      expect(headings?.every((heading) => /[\u1780-\u17ff]/.test(heading))).toBe(true);
+    }
+    const students = fullSchool.Sheets[t('students.title')];
+    expect(students?.C2?.v).toBe('Unchanged student name');
   });
 
   it('filters rosters by school level (Kindergarten, Primary, Secondary, High)', async () => {

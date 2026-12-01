@@ -1,3 +1,5 @@
+import { isTauri } from '@/services/storage';
+import { DesktopUpdates } from '@/components/layout/desktop-updates';
 import { NotificationCenter } from '@/components/notifications/notification-center';
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -45,7 +47,6 @@ import {
   updateUserAvatar,
 } from '@/services/runtime';
 import { resizeImageToDataUrl } from '@/lib/image';
-import { SyncIndicator } from '@/components/layout/sync-indicator';
 import { GlobalSearch } from '@/components/layout/global-search';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 export function AppShell() {
@@ -145,7 +146,6 @@ export function AppShell() {
   const currentYear = useCurrentAcademicYear();
   const actor = useAppStore((state) => state.actor);
   const settings = useAppStore((state) => state.settings);
-  const previewState = useAppStore((state) => state.previewState);
   const selectedYearId = useAppStore((state) => state.selectedYearId);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -215,7 +215,7 @@ export function AppShell() {
     await setLanguagePreference(language);
   }
   return (
-    <div className="h-dvh overflow-hidden bg-shell-canvas p-1.5 text-shell-ink print:h-auto print:overflow-visible print:bg-white print:p-0 print:text-black">
+    <div className="h-[calc(100dvh/var(--app-zoom,1))] overflow-hidden bg-shell-canvas p-1.5 text-shell-ink print:h-auto print:overflow-visible print:bg-white print:p-0 print:text-black">
       <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] bg-shell-frame px-2 pt-2 pb-2 max-md:rounded-[22px] max-md:px-2 max-md:pt-2.5 max-md:pb-2 print:h-auto print:overflow-visible print:rounded-none print:border-none print:bg-white print:p-0 print:shadow-none">
         <header className="no-print flex min-w-0 shrink-0 items-center gap-2 px-1 pb-2 max-md:flex-wrap max-md:gap-2 max-md:px-0.5 max-md:pb-3">
           <Button
@@ -277,7 +277,7 @@ export function AppShell() {
               </Select>
             ) : null}
 
-            <SyncIndicator />
+            {isTauri() ? <DesktopUpdates /> : null}
             <NotificationCenter />
             <Button
               variant="ghost"
@@ -409,31 +409,6 @@ export function AppShell() {
               id="main-content"
               className="w-full flex-1 p-4 xl:p-5 max-md:px-3.5 max-md:py-[18px] print:p-0 print:m-0"
             >
-              {['loading', 'active', 'error'].includes(previewState) ? (
-                <div
-                  role="status"
-                  className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs"
-                >
-                  <span>
-                    {t(
-                      previewState === 'loading'
-                        ? 'preview.loading'
-                        : previewState === 'error'
-                          ? 'preview.failed'
-                          : 'preview.active',
-                    )}
-                  </span>
-                  {actor?.role === 'ADMIN' ? (
-                    <button
-                      type="button"
-                      className="font-medium underline"
-                      onClick={() => navigate('/settings')}
-                    >
-                      {t('preview.title')}
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
               <Outlet />
             </main>
             <footer className="no-print px-4 py-2 text-center text-[11px] text-muted-foreground">

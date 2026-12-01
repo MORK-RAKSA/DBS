@@ -3,7 +3,7 @@ import type { FileStore } from '@/services/storage';
 import { openJson, sealJson } from '@/services/crypto/vault';
 
 /**
- * Local-only secrets (never synchronized to Google Drive, never in source).
+ * Secrets stored in the encrypted local workspace.
  * Currently only an optional OAuth client secret for deployments whose Google
  * client type requires one at the token endpoint.
  */

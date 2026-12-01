@@ -9,7 +9,7 @@ import { openJson, sealJson } from '@/services/crypto/vault';
  * available as a selectable option in the staff-create form instead of a
  * manual free-text job title. Positions are stored in the encrypted
  * settings store (encrypted at rest) so they survive app upgrades but are
- * never synced to Google Drive.
+ * stored in the local workspace.
  */
 
 const PATH = 'meta/staff-positions.json';

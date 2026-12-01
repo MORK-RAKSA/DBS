@@ -581,65 +581,6 @@ export const auditEvent = recordMeta.extend({
 });
 export type AuditEvent = z.infer<typeof auditEvent>;
 
-/* ------------------------------------------------------------------- sync */
-
-export const syncOp = z.object({
-  opId: uuid,
-  entityType: z.string().min(1),
-  entityId: uuid,
-  baseRevision: z.number().int().nonnegative(),
-  action: z.enum(['UPSERT', 'DELETE']),
-  payload: z.string().min(2), // encrypted envelope for the local record
-  createdAt: isoDateTime,
-  attempts: z.number().int().nonnegative().default(0),
-  lastError: z.string().max(500).default(''),
-  status: z.enum(['PENDING', 'INFLIGHT', 'FAILED']).default('PENDING'),
-  nextAttemptAt: isoDateTime.nullable().default(null),
-});
-export type SyncOp = z.infer<typeof syncOp>;
-
-export const conflictRecord = z.object({
-  id: uuid,
-  entityType: z.string().min(1),
-  entityId: uuid,
-  localRevision: z.number().int().nonnegative(),
-  remoteRevision: z.number().int().nonnegative(),
-  localUpdatedAt: isoDateTime,
-  remoteUpdatedAt: isoDateTime,
-  fields: z.array(
-    z.object({
-      field: z.string(),
-      localValue: z.string(),
-      remoteValue: z.string(),
-    }),
-  ),
-  localPayload: z.string(),
-  remotePayload: z.string(),
-  detectedAt: isoDateTime,
-  resolvedAt: isoDateTime.nullable().default(null),
-  resolvedBy: z.string().nullable().default(null),
-  resolution: z.enum(['LOCAL', 'REMOTE', 'MERGED']).nullable().default(null),
-});
-export type ConflictRecord = z.infer<typeof conflictRecord>;
-
-export const syncState = z.object({
-  lastSyncAt: isoDateTime.nullable().default(null),
-  lastPushAt: isoDateTime.nullable().default(null),
-  lastPullAt: isoDateTime.nullable().default(null),
-  drivePageToken: z.string().nullable().default(null),
-  driveChangesToken: z.string().nullable().default(null),
-  status: z
-    .enum(['SYNCED', 'OFFLINE', 'PENDING', 'SYNCING', 'FAILED', 'CONFLICT'])
-    .default('OFFLINE'),
-  lastError: z.string().max(500).default(''),
-  conflictCount: z.number().int().nonnegative().default(0),
-  pendingCount: z.number().int().nonnegative().default(0),
-  rootFolderId: z.string().nullable().default(null),
-  folderIds: z.record(z.string(), z.string()).default({}),
-  retryCount: z.number().int().nonnegative().default(0),
-});
-export type SyncState = z.infer<typeof syncState>;
-
 /* ----------------------------------------------------------------- school */
 
 export const attendanceSession = z.object({
@@ -684,6 +625,7 @@ export type SchoolProfile = z.infer<typeof schoolProfile>;
 
 export const appSettings = recordMeta.extend({
   theme: z.enum(['light', 'dark', 'system']).default('light'),
+  zoomPercent: z.number().int().min(70).max(150).multipleOf(5).default(100),
   language: languageCode.default('km'),
   autoSync: z.boolean().default(true),
   syncIntervalSeconds: z.number().int().min(30).max(3600).default(120),

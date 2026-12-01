@@ -22,9 +22,11 @@ npm run preview
 
 If the page remains empty, inspect DevTools Console, browser storage permissions and any missing dependency/build errors. The routing fix was statically reviewed but a runtime browser test was not performed in this environment.
 
-## Google OAuth
+## Local storage
 
-The deleted_client (401) error requires replacing the deleted Google OAuth client ID in Google Cloud and application Settings or VITE_GOOGLE_CLIENT_ID. This archive deliberately does not include `.env` or live credentials. Put your valid ID in a local `.env` based on `.env.example`; never include client secrets in the frontend bundle.
+The app stores school records and attachments in the encrypted local database. Settings supports
+downloading and restoring encrypted backups. Password sign-in works offline. Optional Google
+sign-in uses the OAuth client ID in the local configuration.
 
 ## Files changed
 

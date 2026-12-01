@@ -88,11 +88,10 @@ describe('student records', () => {
     ).rejects.toThrow(/already exists/i);
   });
 
-  it('keeps revision and sync metadata consistent', async () => {
+  it('increments the local record revision', async () => {
     const { db } = await createTestWorkspace();
     const student = await createStudent(db);
     expect(student.revision).toBe(1);
-    expect(student.syncedRevision).toBe(0);
     const updated = await db.repos.students.update(student.id, { englishName: 'Updated Name' });
     expect(updated.revision).toBe(2);
     expect(updated.englishName).toBe('Updated Name');

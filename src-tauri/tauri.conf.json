@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://www.googleapis.com https://oauth2.googleapis.com https://openidconnect.googleapis.com https://accounts.google.com; frame-src 'self' blob: https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'"
+      "csp": "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://oauth2.googleapis.com https://openidconnect.googleapis.com https://accounts.google.com; frame-src 'self' blob: https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
   "bundle": {
@@ -40,7 +40,7 @@
     "copyright": "© Don Bosco School Teuk Thla",
     "category": "Education",
     "shortDescription": "Offline-first school management",
-    "longDescription": "School administration for Don Bosco School Teuk Thla: students, guardians, staff, timetables, attendance, leave, academic years and reports. Works offline and synchronizes encrypted records to Google Drive.",
+    "longDescription": "School administration for Don Bosco School Teuk Thla: students, guardians, staff, timetables, attendance, leave, academic years and reports. Stores encrypted school records locally.",
     "windows": {
       "webviewInstallMode": {
         "type": "offlineInstaller",

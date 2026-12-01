@@ -19,13 +19,11 @@ import { subtle } from '@/services/crypto/crypto';
 export const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 export const GOOGLE_USERINFO_ENDPOINT = 'https://openidconnect.googleapis.com/v1/userinfo';
-export const GOOGLE_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
 
 export const DEFAULT_SCOPES = [
   'openid',
   'email',
   'profile',
-  'https://www.googleapis.com/auth/drive',
 ];
 
 export interface OAuthClientConfig {
@@ -86,9 +84,6 @@ export async function buildAuthorizationUrl(
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
-    access_type: 'offline',
-    prompt: 'consent',
-    include_granted_scopes: 'true',
   });
   return { url: `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`, verifier };
 }
@@ -142,7 +137,7 @@ export function describeTokenError(code?: string, description?: string, status?:
   }
   switch (code) {
     case 'invalid_client':
-      return 'Google rejected the OAuth client. The client ID was deleted or the client secret is missing or wrong. Update VITE_GOOGLE_CLIENT_ID (and the client secret in Settings → Cloud sync), then sign in again.';
+      return 'Google rejected the OAuth client. The client ID was deleted or the client secret is missing or wrong. Update VITE_GOOGLE_CLIENT_ID and VITE_GOOGLE_CLIENT_SECRET, then sign in again.';
     case 'deleted_client':
       return 'This Google OAuth client was deleted. Create a new client in Google Cloud Console and update the client ID.';
     case 'redirect_uri_mismatch':
@@ -158,25 +153,6 @@ export function describeTokenError(code?: string, description?: string, status?:
   }
 }
 
-export async function refreshAccessToken(
-  config: OAuthClientConfig,
-  refreshToken: string,
-): Promise<OAuthTokenResponse> {
-  const body = new URLSearchParams({
-    client_id: config.clientId,
-    refresh_token: refreshToken,
-    grant_type: 'refresh_token',
-  });
-  if (config.clientSecret) body.set('client_secret', config.clientSecret);
-  const response = await fetch(GOOGLE_TOKEN_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  if (!response.ok) throw new Error('Google session expired. Sign in again.');
-  return (await response.json()) as OAuthTokenResponse;
-}
-
 export async function fetchUserInfo(accessToken: string): Promise<GoogleUserInfo> {
   const response = await fetch(GOOGLE_USERINFO_ENDPOINT, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -186,11 +162,3 @@ export async function fetchUserInfo(accessToken: string): Promise<GoogleUserInfo
   if (!data.email || !data.sub) throw new Error('Google did not return an email address.');
   return data;
 }
-
-export async function revokeToken(token: string): Promise<void> {
-  await fetch(`${GOOGLE_REVOKE_ENDPOINT}?token=${encodeURIComponent(token)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  }).catch(() => undefined);
-}
-
