@@ -50,7 +50,7 @@ const KHMER_DIGIT_MAP: Record<string, string> = Object.fromEntries(
 
 function clean(value: unknown): string {
   return String(value ?? '')
-    .replace(/[\u200b\u200c\u200d\ufeff]/g, '')
+    .replace(/\u200b|\u200c|\u200d|\ufeff/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -514,7 +514,7 @@ export async function runRosterImport(
         await db.repos.studentEnrollments.createMany(enrollmentInputs);
         result.created += studentInputs.length;
       }
-    } catch (batchError) {
+    } catch {
       // Fallback: if batch encounters an error, process remaining individually to isolate failures
       for (let j = 0; j < studentInputs.length; j += 1) {
         try {

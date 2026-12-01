@@ -50,7 +50,7 @@ function AttachedFileItem({ file, readOnly, onDelete, onPreview }: AttachedFileI
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [file.id, file.localCacheKey, isImage]);
+  }, [file, isImage]);
 
   return (
     <li className="flex items-center justify-between gap-3 rounded-lg border bg-card p-2 text-sm shadow-xs transition-colors hover:bg-muted/40">

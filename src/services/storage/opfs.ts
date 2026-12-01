@@ -84,7 +84,7 @@ export class OpfsFileStore implements FileStore {
     const tempName = tempPathFor(fileName).split('/').pop()!;
     // 1. Write the full payload to a temp file and flush it.
     const tempHandle = await dir.getFileHandle(tempName, { create: true });
-    if (typeof (tempHandle as any).createWritable !== 'function') {
+    if (typeof (tempHandle as { createWritable?: unknown }).createWritable !== 'function') {
       // In Safari or contexts where createWritable is missing, route to IndexedDB
       return this.getFallback().writeBinary(path, contents);
     }
@@ -100,7 +100,7 @@ export class OpfsFileStore implements FileStore {
     // 2. Atomically publish. OPFS move is a rename within the directory.
     const file = await tempHandle.getFile();
     const target = await dir.getFileHandle(fileName, { create: true });
-    if (typeof (target as any).createWritable !== 'function') {
+    if (typeof (target as { createWritable?: unknown }).createWritable !== 'function') {
       return this.getFallback().writeBinary(path, contents);
     }
     const targetWritable = await target.createWritable();

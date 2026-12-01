@@ -213,7 +213,7 @@ export function TeachersPage() {
         ),
       },
     ],
-    [t, language, subjects, assignments, homerooms, year?.id, can, highlight, navigate],
+    [t, language, subjects, assignments, homerooms, year?.id, can, navigate],
   );
 
   return (
