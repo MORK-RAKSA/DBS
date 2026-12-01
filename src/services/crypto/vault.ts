@@ -13,6 +13,7 @@ import {
   toBase64,
 } from './crypto';
 import type { FileStore } from '@/services/storage';
+import { COLLECTION_NAMES } from '@/types/domain';
 
 /**
  * Data-key vault.
@@ -99,6 +100,14 @@ export async function createVault(
   }
   const existing = await loadMeta(store);
   if (existing) throw new VaultError('A vault already exists on this device.', 'ALREADY_INITIALIZED');
+  const existingData = await Promise.all([
+    ...COLLECTION_NAMES.map((collection) => store.list(`records/${collection}`)),
+    store.list('cache/files'),
+  ]);
+  if (existingData.some((paths) => paths.length > 0) || await store.exists(VAULT_PATH)) {
+    throw new VaultError('Existing school data needs its original vault. Restore the encrypted workspace backup.', 'IO');
+  }
+
 
   const rawKey = randomBytes(KEY_BYTES);
   const salt = createSalt();

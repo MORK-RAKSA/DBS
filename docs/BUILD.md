@@ -98,3 +98,39 @@ Icons in `src-tauri/icons/` were generated with `npx tauri icon src-tauri/icon-s
 - Blank window in production: check the CSP and that assets are under `dist/`.
 - OAuth in desktop: see GOOGLE_DRIVE_SETUP.md; the loopback bridge is not included yet.
 - Rust errors after a Tauri upgrade: keep the CLI and crate versions in the same minor range.
+
+## Signed desktop updates
+
+The GitHub workflow builds signed Windows x64 NSIS and MSI installers and a universal macOS app
+for stable version tags such as `v1.1.0`. Use a version newer than every installer already
+distributed to clients. The tag sets the version embedded in the app and update manifest.
+A source push alone does not produce an installable update.
+
+1. Generate the updater key pair with `npm run tauri signer generate -- -w /secure/path/school-updater.key`.
+   Keep a secured backup of the private key and password. Every subsequent release must use the
+   same key so existing clients can verify it.
+2. Set the source repository Actions variable `TAURI_UPDATER_PUBLIC_KEY` to the contents of the
+   public key file. Set the Actions secret `TAURI_SIGNING_PRIVATE_KEY` to the private key contents
+   and set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password.
+3. The updater must be able to download assets without GitHub credentials. If the source repo
+   is private, set `DESKTOP_RELEASE_REPO` to a public, initialized release-only repository
+   (`owner/repo`). Set `DESKTOP_RELEASE_TOKEN` to a token with Contents write access to that
+   repository only. If its release branch is named something other than `main`, set
+   `DESKTOP_RELEASE_REF` to that branch.
+4. After both build jobs succeed, inspect the draft's `latest.json` and signed assets for Windows
+   NSIS and MSI and for Intel and Apple Silicon macOS. Publish the draft as the latest stable
+   release when ready. Clients check at launch, when connectivity returns, hourly, and on demand.
+
+Clients with an older build that has no updater need one in-place upgrade with the matching
+installer. Use the same Windows installer family (NSIS or MSI), or replace the app in Applications
+on macOS. Once running an updater-enabled release, clients can choose **Update** in the desktop
+header. The browser build continues to use browser-local storage.
+
+Keep `kh.edu.donbosco.teukthla.sms`, the `school-data` directory under Tauri's app-data path,
+and the `school-management` keychain service stable. The installer replaces the application
+bundle while the workspace and credential stay in their platform data locations.
+
+The Tauri update signature verifies the downloaded package with the embedded public key.
+OS signing and macOS notarization are separate. To enable Developer ID signing and notarization
+in CI, set `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`,
+`APPLE_PASSWORD` (app-specific password), and `APPLE_TEAM_ID` as Actions secrets.

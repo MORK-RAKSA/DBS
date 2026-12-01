@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-updates",
+  "description": "Allow the desktop window to install signed application updates and relaunch",
+  "windows": ["main"],
+  "platforms": ["macOS", "windows"],
+  "permissions": ["updater:allow-check", "updater:allow-download-and-install", "process:allow-restart"]
+}

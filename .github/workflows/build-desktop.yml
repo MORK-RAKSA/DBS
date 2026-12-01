@@ -1,67 +1,121 @@
-name: Build Desktop App (.exe & .dmg)
+name: Build signed desktop release
 
 on:
   push:
-    branches: [main, master]
+    tags: ['v*']
   workflow_dispatch:
 
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      owner: ${{ steps.release.outputs.owner }}
+      repo: ${{ steps.release.outputs.repo }}
+      commitish: ${{ steps.release.outputs.commitish }}
+    steps:
+      - name: Validate the release tag and public download repository
+        id: release
+        env:
+          RELEASE_REPO: ${{ vars.DESKTOP_RELEASE_REPO || github.repository }}
+          RELEASE_REF: ${{ vars.DESKTOP_RELEASE_REF || 'main' }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]] || [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Run from a stable release tag such as v1.1.0."
+            exit 1
+          fi
+          if [[ ! "$RELEASE_REPO" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$ ]] || ! curl --silent --show-error --fail "https://api.github.com/repos/$RELEASE_REPO" > /dev/null; then
+            echo "::error::The update feed needs a public GitHub release repository. Set DESKTOP_RELEASE_REPO if the source repository is private."
+            exit 1
+          fi
+          echo "owner=${RELEASE_REPO%/*}" >> "$GITHUB_OUTPUT"
+          echo "repo=${RELEASE_REPO#*/}" >> "$GITHUB_OUTPUT"
+          if [[ "$RELEASE_REPO" == "$GITHUB_REPOSITORY" ]]; then
+            echo "commitish=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "commitish=$RELEASE_REF" >> "$GITHUB_OUTPUT"
+          fi
+
   build-tauri:
+    needs: prepare
     permissions:
       contents: write
     strategy:
       fail-fast: false
+      # Each build adds its platforms to the same draft's latest.json.
+      max-parallel: 1
       matrix:
         include:
-          - platform: 'windows-latest'
-            args: '--target x86_64-pc-windows-msvc'
-          # - platform: 'macos-latest'
-          #   args: '--target aarch64-apple-darwin'
-
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust-targets: x86_64-pc-windows-msvc
+          - platform: macos-latest
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'windows-latest' && 'x86_64-pc-windows-msvc' || 'aarch64-apple-darwin' }}
+          targets: ${{ matrix.rust-targets }}
+      - run: npm ci
+      - run: npm test
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Auto-increment build version (MAJOR.MINOR from package.json, PATCH = run number)
+      - name: Configure the signed release
+        env:
+          UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          RELEASE_REPO: ${{ needs.prepare.outputs.owner }}/${{ needs.prepare.outputs.repo }}
         shell: bash
         run: |
-          BASE=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
-          VERSION="${BASE}.${{ github.run_number }}"
-          echo "Building version $VERSION"
-          node -e "
-            const fs=require('fs');
-            const v='$VERSION';
-            for (const f of ['package.json','src-tauri/tauri.conf.json']) {
-              const j=JSON.parse(fs.readFileSync(f,'utf8')); j.version=v;
-              fs.writeFileSync(f, JSON.stringify(j,null,2)+'\n');
-            }
-            const c=fs.readFileSync('src-tauri/Cargo.toml','utf8').replace(/^version = \".*\"/m,'version = \"'+v+'\"');
-            fs.writeFileSync('src-tauri/Cargo.toml', c);
-          "
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const key = process.env.UPDATER_PUBLIC_KEY?.trim();
+          if (!key) throw new Error('Set TAURI_UPDATER_PUBLIC_KEY to the content of the Tauri public key.');
+          const version = process.env.GITHUB_REF_NAME.slice(1);
+          const path = 'src-tauri/tauri.conf.json';
+          const config = JSON.parse(readFileSync(path, 'utf8'));
+          config.version = version;
+          config.bundle.createUpdaterArtifacts = true;
+          config.plugins = {
+            ...config.plugins,
+            updater: {
+              pubkey: key,
+              requireSignedVersion: true,
+              endpoints: [`https://github.com/${process.env.RELEASE_REPO}/releases/latest/download/latest.json`],
+            },
+          };
+          writeFileSync(path, JSON.stringify(config, null, 2) + '\n');
+          NODE
 
-      - name: Build frontend & Tauri app
-        uses: tauri-apps/tauri-action@v0
+      - name: Upload signed installers and update manifest to a draft
+        uses: tauri-apps/tauri-action@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.DESKTOP_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
         with:
-          tagName: v__VERSION__
-          releaseName: 'App v__VERSION__'
-          releaseBody: 'Desktop releases for Windows (.exe) and macOS (.dmg)'
+          owner: ${{ needs.prepare.outputs.owner }}
+          repo: ${{ needs.prepare.outputs.repo }}
+          releaseCommitish: ${{ needs.prepare.outputs.commitish }}
+          tagName: ${{ github.ref_name }}
+          releaseName: App ${{ github.ref_name }}
+          releaseBody: Install the matching desktop installer over your existing installation, or use App updates from an updater-enabled build.
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          updaterJsonPreferNsis: true
+          args: --target ${{ matrix.target }}
